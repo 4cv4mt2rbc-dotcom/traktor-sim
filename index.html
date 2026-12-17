@@ -1,0 +1,528 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Traktor-Sim</title>
+<meta name="claude:search" content="Traktor-Simulator für Kinder im Browser: aus der Fahrerkabine über einen Hof, Felder, Weide, Wald und Strassen fahren und Aufgaben erledigen. Bedienung per Touch mit Lenkschieber, Gas- und Bremspedal, Gangtasten sowie Automatik oder Manuell. Profile, Rang, Hof-Laden, Geräte leihen oder kaufen.">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Traktor-Sim">
+<meta name="theme-color" content="#0f1215">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+/* Schrift Barlow (OFL) lokal im Ordner vendor/ (v1.0 offline, kein Tracking) */
+@font-face{font-family:Barlow;font-style:normal;font-weight:500;font-display:swap;src:url(vendor/barlow/barlow-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:600;font-display:swap;src:url(vendor/barlow/barlow-latin-600-normal.woff2) format('woff2')}
+@font-face{font-family:Barlow;font-style:normal;font-weight:700;font-display:swap;src:url(vendor/barlow/barlow-latin-700-normal.woff2) format('woff2')}
+:root{color-scheme:dark}
+html{font-size:clamp(9px,1.95vh,16px)}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#0f1215;color:#fff;font-family:Barlow,system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
+#bild{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;touch-action:none}
+button:disabled{cursor:default}
+button:focus-visible{outline:3px solid #ffd34d;outline-offset:2px}
+[hidden]{display:none!important}
+.knopf{background:rgba(22,25,30,.86);border-radius:.9rem;display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
+.knopf.aus{opacity:.55}
+.knopf svg{width:1.8rem;height:1.8rem}
+.karte{background:rgba(255,255,255,.94);color:#15191e;border-radius:.9rem}
+/* Oben links: Aufgabe (antippen = Aufgaben-Brett) und Rang */
+#obenLinks{position:fixed;left:calc(4rem + env(safe-area-inset-left));top:1rem;width:19rem;display:flex;flex-direction:column;gap:.4rem}
+#auftrag{padding:.75rem 1rem;display:flex;gap:.8rem;align-items:center;cursor:pointer}
+#auftrag .kopf{font-size:.9rem;font-weight:600;color:#4a5263;display:flex;align-items:center;gap:.4rem}
+#auftrag .kopf::after{content:"▾";font-size:.8rem}
+#auftragText{font-size:1.2rem;font-weight:700;line-height:1.1}
+#leihUhr{font-size:.85rem;font-weight:700;color:#2b6cb0;margin-top:.2rem}
+#leihUhr.rot{color:#c0392b}
+#auftrag.fertig{background:#e6f6e9}
+#kompass{flex:none;width:3.4rem;display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.85rem;font-weight:600}
+#pfeil{width:2.4rem;height:2.4rem}
+#rang{padding:.45rem .8rem;font-size:.85rem;font-weight:700}
+#rangKopf{display:flex;justify-content:space-between;gap:.5rem}
+#rangText{color:#4a5263;font-weight:600}
+#rangBalken{height:.45rem;border-radius:.25rem;background:#dfe3e8;overflow:hidden;margin-top:.25rem}
+#rangBalken div{height:100%;width:0;background:#e0a800;transition:width .4s}
+#rang.minus #rangText{color:#c0392b}
+#rang{cursor:pointer}
+#rangKopf #rangName::after{content:" ▾";font-size:.75rem}
+/* Rang-Übersicht (Rang antippen) */
+#raenge .karte{width:min(30rem,94vw);max-height:94vh;overflow:auto}
+#raengeListe{display:flex;flex-direction:column;gap:.15rem}
+#raengeListe .gruppe{font-weight:700;margin-top:.4rem;color:#4a5263}
+#raengeListe .stufe{display:flex;justify-content:space-between;padding:.3rem .6rem;border-radius:.5rem;font-size:1.05rem}
+#raengeListe .stufe.erreicht{color:#2e7d32}
+#raengeListe .stufe.offen{color:#8a92a0}
+#raengeListe .stufe.jetzt{background:#fff3c4;color:#15191e;font-weight:700;box-shadow:inset 0 0 0 2px #e0a800}
+#leiste{position:fixed;top:1rem;left:calc(50% + 3.5rem);transform:translateX(-50%);display:flex;gap:.5rem}
+#leiste .knopf{width:3.6rem;height:3.2rem;font-size:1.3rem;font-weight:700;color:#ffd34d}
+#menueKnopf{display:none;position:fixed;top:1rem;left:50%;transform:translateX(-50%);width:3.6rem;height:3.2rem}
+#pause{position:fixed;right:calc(4rem + env(safe-area-inset-right));top:1rem;width:3.2rem;height:3.2rem}
+/* Lenkschieber links unten: Knopf folgt --lenk (-1 links .. 1 rechts), Mitte markiert */
+#lenkschieber{position:fixed;left:calc(2rem + env(safe-area-inset-left));bottom:1.4rem;width:19rem;height:5.6rem;border-radius:2.8rem;
+  background:rgba(22,25,30,.86);touch-action:none;box-shadow:inset 0 .2rem .6rem rgba(0,0,0,.6)}
+#lenkschieber::before{content:"";position:absolute;left:1.4rem;right:1.4rem;top:50%;height:.35rem;margin-top:-.175rem;border-radius:.2rem;background:#3b4047}
+#lenkschieber::after{content:"";position:absolute;left:50%;top:1rem;bottom:1rem;width:.2rem;margin-left:-.1rem;background:#6b727c}
+#lenkknopf{--lenk:0;position:absolute;top:.4rem;left:50%;width:4.8rem;height:4.8rem;margin-left:-2.4rem;border-radius:50%;
+  background:#e3e7ee;box-shadow:0 .3rem .7rem rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;
+  transform:translateX(calc(var(--lenk) * 7.1rem));z-index:1;pointer-events:none}
+#lenkknopf svg{width:2.6rem;height:2.6rem}
+#lenkschieber.aktiv #lenkknopf{background:#ffd34d}
+#armaturen{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);width:25rem;padding:.75rem 1.1rem;border-radius:1rem;background:#0f1215;display:flex;justify-content:space-between;align-items:center;gap:.8rem}
+.klein{font-size:.85rem;color:#b9c0ca}
+#tempo{font-size:2.5rem;font-weight:700;line-height:1}
+#gang{font-size:2.5rem;font-weight:700;line-height:1;color:#ffd34d}
+.balken{width:9rem;height:.5rem;border-radius:.25rem;background:#2b3138;overflow:hidden;margin:.25rem 0}
+#drehBalken{height:100%;width:0;background:#5cc96b;transition:width .1s}
+#drehBalken.rot{background:#e5483b}
+#tankAnz{display:flex;flex-direction:column;align-items:center;gap:.2rem}
+#tankAnz svg{width:1.4rem;height:1.4rem}
+#tankBalken{width:4rem}
+#tankBalken div{height:100%;width:100%;background:#e0a800}
+#tankAnz.warn svg path{fill:#e5483b}
+#tankAnz.warn{animation:warnblink 1.2s infinite;border-radius:.4rem}
+/* Lader-Hebel rechts über den Pedalen: Knauf folgt --hebel (-1 unten .. 1 oben), federt in die Mitte */
+#hebel{position:fixed;right:calc(1.2rem + env(safe-area-inset-right));bottom:13.4rem;display:flex;gap:.8rem}
+.hebel{position:relative;width:4.6rem;height:10.5rem;border-radius:2.3rem;background:rgba(22,25,30,.86);touch-action:none;
+  box-shadow:inset 0 .2rem .6rem rgba(0,0,0,.6)}
+.hebel::before{content:"";position:absolute;top:1.2rem;bottom:1.2rem;left:50%;width:.35rem;margin-left:-.175rem;border-radius:.2rem;background:#3b4047}
+.hebel::after{content:"";position:absolute;top:50%;left:1rem;right:1rem;height:.2rem;margin-top:-.1rem;background:#6b727c}
+.hebel .knauf{--hebel:0;position:absolute;left:.4rem;top:50%;width:3.8rem;height:3.8rem;margin-top:-1.9rem;border-radius:50%;background:#e3e7ee;
+  box-shadow:0 .3rem .7rem rgba(0,0,0,.5);transform:translateY(calc(var(--hebel) * -3.15rem));z-index:1;pointer-events:none;
+  display:flex;align-items:center;justify-content:center}
+.hebel .knauf svg{width:2rem;height:2rem}
+.hebel.aktiv .knauf{background:#ffd34d}
+.hebel span{position:absolute;left:0;right:0;bottom:-1.5rem;text-align:center;font-size:.9rem;font-weight:700;text-shadow:0 1px 3px #000}
+#muenzen{position:fixed;right:calc(8rem + env(safe-area-inset-right));top:1rem;height:3.2rem;padding:0 1rem 0 .7rem;display:flex;align-items:center;gap:.45rem;
+  font-size:1.5rem;font-weight:700}
+#muenzen i{width:1.7rem;height:1.7rem;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe680,#e0a800 70%);box-shadow:inset 0 0 0 .15rem #b88400}
+#muenzen.plus{animation:plus .6s}
+@keyframes plus{30%{transform:scale(1.25)}}
+/* Aktionen je nach Ort */
+#kontext{position:fixed;left:50%;top:5.2rem;transform:translateX(-50%);display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center;max-width:46rem}
+.aktion{padding:.8rem 1.4rem;border-radius:.9rem;background:#e8b520;color:#15191e;font-size:1.3rem;font-weight:700;min-height:44px;white-space:nowrap}
+.aktion:disabled{background:#9a9384;color:#2b2b2b}
+.aktion.blau{background:#3d7fd9;color:#fff}
+.aktion.grau{background:rgba(22,25,30,.86);color:#fff}
+#rueckHinweis{position:fixed;left:50%;top:5.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:rgba(22,25,30,.86);font-size:1.1rem;font-weight:600}
+#banner{position:fixed;left:50%;top:9.6rem;transform:translateX(-50%);padding:.7rem 1.4rem;border-radius:.9rem;background:#ffd34d;color:#15191e;font-size:1.35rem;font-weight:700;
+  white-space:nowrap;box-shadow:0 .4rem 1rem rgba(0,0,0,.4);z-index:5}
+#einfuehrung{position:fixed;left:50%;top:13.5rem;transform:translateX(-50%);padding:.7rem 1rem;display:flex;gap:1rem;align-items:center;max-width:min(40rem,90vw);
+  font-size:1.2rem;font-weight:700}
+#einfuehrung button{flex:none}
+#laden .karte{width:min(46rem,95vw);max-height:94vh;overflow:auto}
+#angebot{display:grid;grid-template-columns:repeat(4,1fr);gap:.6rem}
+.ware{background:#eef1f5;border-radius:.8rem;padding:.6rem;display:flex;flex-direction:column;gap:.3rem}
+.ware.gewaehlt{box-shadow:inset 0 0 0 .2rem #2e8b47}
+.ware .farbe{height:2.2rem;border-radius:.5rem;box-shadow:inset 0 0 0 1px rgba(0,0,0,.15)}
+.ware .name{font-weight:700;font-size:1rem;line-height:1.1}
+.ware .preis{font-size:.9rem;color:#4a5263}
+.ware button{background:#2e8b47;color:#fff;border-radius:.6rem;font-weight:700;padding:.5rem;min-height:44px;margin-top:auto}
+.ware button:disabled{background:#c4c9d0;color:#4a5263}
+#codeEingabe,#profilName{font:700 2rem Barlow,system-ui,sans-serif;text-align:center;letter-spacing:.2em;padding:.6rem;border-radius:.7rem;
+  border:2px solid #b9c0ca;color:#15191e;background:#fff;-webkit-user-select:text;user-select:text;touch-action:auto}
+#profilName{font-size:1.4rem;letter-spacing:0;text-align:left;flex:2}
+#codeFenster .karte{width:min(20rem,90vw)}
+#codeMeldung{color:#c0392b;font-weight:700;min-height:1.3em;margin:.2rem 0}
+#angebot .abschnitt{grid-column:1/-1;margin:.6rem 0 0;font-size:1.25rem}
+/* Aufgaben-Brett */
+#brett .karte{width:min(60rem,96vw);max-height:94vh;overflow:auto}
+#brettListe{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem}
+.aufgabe{background:#eef1f5;border-radius:.8rem;padding:.7rem;display:flex;flex-direction:column;gap:.3rem}
+.aufgabe.laeuft{box-shadow:inset 0 0 0 .2rem #3d7fd9}
+.aufgabe .name{font-weight:700;font-size:1.15rem;display:flex;justify-content:space-between}
+.aufgabe .stern{color:#e0a800}
+.aufgabe .lohn{font-weight:700;color:#2e8b47}
+.aufgabe .info{font-size:.85rem;color:#4a5263}
+.aufgabe .geraete{font-size:.85rem;font-weight:600}
+.aufgabe .geraete .ok{color:#2e8b47}
+.aufgabe .geraete .fehlt{color:#b05c00}
+.aufgabe .balken{width:100%;background:#d4d9df;margin:.1rem 0}
+.aufgabe .balken div{height:100%;background:#e0a800}
+.aufgabe button{background:#2e8b47;color:#fff;border-radius:.6rem;font-weight:700;padding:.55rem;min-height:44px;margin-top:auto}
+.aufgabe button.warn{background:#d9831f}
+.aufgabe button:disabled{background:#c4c9d0;color:#4a5263}
+.kopfzeile{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+.kopfzeile div{font-size:1.4rem;font-weight:700}
+/* Ergebnis */
+#ergebnis .karte{width:min(26rem,92vw)}
+#ergebnisAufgabe{font-size:1.3rem;font-weight:700;color:#4a5263}
+#ergebnisListe{display:grid;grid-template-columns:1fr auto;gap:.25rem 1rem;font-size:1.15rem}
+#ergebnisListe .zahl{text-align:right;font-weight:700}
+#ergebnisListe .summe{border-top:2px solid #15191e;padding-top:.3rem;font-size:1.35rem;font-weight:700}
+.wertung{font-size:1.4rem;font-weight:700;text-align:center;padding:.4rem;border-radius:.6rem;background:#eef1f5}
+.wertung.gold{background:#ffe27a}.wertung.silber{background:#dfe3e8}.wertung.bronze{background:#e9b98a}
+/* Start: Profile */
+#start .karte{width:min(40rem,94vw);max-height:94vh;overflow:auto}
+#profilListe{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:.6rem}
+.profil{background:#eef1f5;color:#15191e;border-radius:.9rem;padding:.7rem;display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;min-height:6rem;text-align:left}
+.profil i{width:2.2rem;height:1.2rem;border-radius:.3rem}
+.profil b{font-size:1.25rem}
+.profil span{font-size:.85rem;color:#4a5263}
+.profil.aktiv{box-shadow:inset 0 0 0 .25rem #2e8b47}
+.profil.neu{align-items:center;justify-content:center;font-weight:700;font-size:1.1rem;border:2px dashed #b9c0ca;background:transparent}
+#rangliste{font-size:.95rem;color:#4a5263;display:flex;flex-direction:column;gap:.15rem}
+#rangliste b{color:#15191e}
+/* Einstellungen */
+#einstellungen .karte{width:min(30rem,92vw)}
+.einst{display:flex;justify-content:space-between;align-items:center;gap:1rem;font-size:1.15rem;font-weight:600}
+.einst input[type=range]{width:12rem}
+.schalter{background:#c4c9d0;color:#15191e;border-radius:.7rem;padding:.5rem 1rem;font-weight:700;min-height:44px;min-width:5rem}
+.schalter.an{background:#2e8b47;color:#fff}
+.zweit.warn{background:#f6d9b8}
+/* v0.5 Zustandsanzeige unter den Münzen und Tacho-Marke */
+#zustandAnz{position:fixed;right:calc(1rem + env(safe-area-inset-right));top:4.9rem;padding:.4rem .7rem;display:flex;align-items:center;gap:.5rem;
+  font-size:.95rem;font-weight:700}
+#zustandAnz svg{width:1.4rem;height:1.4rem;flex:none}
+#zustandBalken{width:6rem;height:.6rem;border-radius:.3rem;background:#e3e7ee;overflow:hidden}
+#zustandBalken div{height:100%;width:100%;background:#2e8b47;transition:width .3s,background .3s}
+#zustandAnz.warn{animation:warnblink 1.2s infinite}
+@keyframes warnblink{50%{box-shadow:0 0 0 .2rem #e5483b}}
+#tempoMax{color:#9aa3ad;font-weight:700}
+#tempoMax.rot{color:#ff5a4e}
+#kameraKnopf.an{box-shadow:inset 0 0 0 .2rem #ffd34d}
+/* v0.4 Gestalten: Fahr-Bedienung ausblenden, eigene Werkzeuge links und rechts */
+body.gestalten #obenLinks,body.gestalten #leiste,body.gestalten #kontext,body.gestalten #lenkschieber,body.gestalten #hebel,body.gestalten #menueKnopf,
+body.gestalten #armaturen,body.gestalten #gangTasten,body.gestalten #pedale,body.gestalten #pause,body.gestalten #warnung,body.gestalten #zustandAnz{display:none}
+#gSeiten{position:fixed;top:1rem;left:50%;transform:translateX(-50%);display:flex;gap:.5rem}
+.gTab{background:rgba(22,25,30,.86);border-radius:.9rem;padding:.7rem 1.2rem;font-size:1.15rem;font-weight:700;min-height:44px}
+.gTab.an{background:#ffd34d;color:#15191e}
+#gLinks{position:fixed;left:calc(1rem + env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:.7rem;
+  background:rgba(22,25,30,.86);border-radius:1rem;padding:.7rem;max-height:92vh;overflow:auto}
+#gFarben{display:grid;grid-template-columns:repeat(3,3rem);gap:.4rem}
+.gFarbe{width:3rem;height:3rem;border-radius:50%;background:var(--f);box-shadow:inset 0 0 0 .15rem rgba(255,255,255,.25);font-weight:700;font-size:.9rem;
+  color:#fff;text-shadow:0 1px 3px #000}
+.gFarbe.klein{width:2.4rem;height:2.4rem}
+.gFarbe.zu{opacity:.6;background:repeating-linear-gradient(45deg,var(--f) 0 .5rem,#555 .5rem .65rem)}
+.gFarbe.an{box-shadow:0 0 0 .25rem #ffd34d}
+#gPinsel{display:flex;justify-content:space-between;align-items:center;gap:.3rem}
+.gPinselKnopf{width:3rem;height:3rem;border-radius:.7rem;background:#2b3138;position:relative;font-size:.8rem;font-weight:700}
+.gPinselKnopf::after{content:"";position:absolute;left:50%;top:50%;width:var(--d);height:var(--d);transform:translate(-50%,-50%);border-radius:50%;background:#e3e7ee}
+.gPinselKnopf.zu{opacity:.6}
+.gPinselKnopf.zu::after{opacity:.35}
+.gPinselKnopf.an{background:#ffd34d}
+#gRechts{position:fixed;right:calc(1rem + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:.5rem;width:12rem}
+.gAktion{background:rgba(22,25,30,.9);border-radius:.9rem;padding:.7rem 1rem;font-size:1.15rem;font-weight:700;min-height:44px}
+.gAktion.klein{font-size:1rem;padding:.5rem .7rem}
+.gAktion.an{background:#ffd34d;color:#15191e}
+.gAktion.gross{background:#2e8b47}
+.gAktion.warn{background:#d9831f}
+#gHinweis{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:rgba(22,25,30,.86);font-size:1.1rem;font-weight:600}
+#gPanel{position:fixed;right:calc(14rem + env(safe-area-inset-right));top:50%;transform:translateY(-50%);width:min(26rem,60vw);max-height:90vh;overflow:auto;
+  padding:1.2rem;display:flex;flex-direction:column;gap:.6rem}
+#gPanel h2{margin:0;font-size:1.6rem}
+#gPanel p{margin:0}
+#gPanel input[type=text]{font:700 1.6rem Barlow,system-ui,sans-serif;padding:.6rem .8rem;border-radius:.7rem;border:2px solid #b9c0ca;color:#15191e;background:#fff;
+  -webkit-user-select:text;user-select:text;touch-action:auto}
+#gPanel input[type=range]{width:100%;touch-action:auto}
+.gMischZeile{display:flex;flex-wrap:wrap;gap:.35rem}
+.gVorschau{height:2.6rem;border-radius:.6rem;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+.gWahl .zweit{min-height:44px}
+.gWahl .zweit.an{box-shadow:inset 0 0 0 .2rem #2e8b47}
+.gListe{display:grid;grid-template-columns:repeat(2,1fr);gap:.6rem}
+#ladenKopf{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+#ladenMuenzen{font-size:1.4rem;font-weight:700}
+#meldung{position:fixed;left:50%;bottom:11rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:#2e8b47;font-size:1.25rem;font-weight:700;white-space:nowrap}
+#meldung.schlecht{background:#d9831f}
+#warnung{position:fixed;left:50%;bottom:8.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:#e5483b;font-size:1.25rem;font-weight:700;white-space:nowrap}
+#gangTasten{position:fixed;right:calc(12.6rem + env(safe-area-inset-right));bottom:1rem;display:flex;gap:.5rem}
+#gangTasten .knopf{width:4rem;height:3.5rem;font-size:1.8rem;font-weight:700}
+#pedale{position:fixed;right:calc(1.2rem + env(safe-area-inset-right));bottom:1rem;display:flex;gap:.6rem;align-items:flex-end;perspective:28rem}
+/* --druck 0..1: Pedal kippt um die Unterkante nach hinten unten, Schatten wird kleiner */
+.pedal{--druck:0;border-radius:.9rem;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:.35rem;padding:.7rem 0;font-weight:700;touch-action:none;
+  transform-origin:50% 100%;transform:rotateX(calc(var(--druck) * 34deg)) translateY(calc(var(--druck) * .4rem));
+  box-shadow:0 calc(.5rem - var(--druck) * .4rem) calc(.9rem - var(--druck) * .6rem) rgba(0,0,0,.55),inset 0 .25rem 0 rgba(255,255,255,.18);
+  transition:transform .06s linear,box-shadow .06s linear,filter .06s linear}
+.pedal i{display:block;width:65%;height:.3rem;border-radius:.2rem;background:rgba(255,255,255,.25)}
+#bremse{width:4.4rem;height:7rem;background:#4a505b;font-size:.95rem}
+#gas{width:4.8rem;height:11rem;background:#2e8b47;font-size:1rem}
+.pedal.gedrueckt{filter:brightness(calc(1 - var(--druck) * .25))}
+/* v1.0 Aussteigen: Joystick links, Fahr-Bedienung aus */
+#joystick{display:none;position:fixed;left:calc(2.5rem + env(safe-area-inset-left));bottom:2rem;width:11rem;height:11rem;border-radius:50%;
+  background:rgba(22,25,30,.7);box-shadow:inset 0 .2rem .6rem rgba(0,0,0,.6);touch-action:none;align-items:center;justify-content:center}
+#joystick div{width:4.6rem;height:4.6rem;border-radius:50%;background:#e3e7ee;box-shadow:0 .3rem .7rem rgba(0,0,0,.5);pointer-events:none}
+#fussHinweis{display:none;position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:rgba(22,25,30,.86);font-size:1.1rem;font-weight:600}
+body.fuss #joystick{display:flex}
+body.fuss #fussHinweis{display:block}
+body.fuss #lenkschieber,body.fuss #hebel,body.fuss #armaturen,body.fuss #gangTasten,body.fuss #pedale,body.fuss #leiste,body.fuss #warnung,
+body.fuss #menueKnopf,body.fuss #zustandAnz{display:none}
+body:not(.fuss) #einsteigen,body:not(.fuss) #gatterKnopf{display:none}
+body.fuss #kontext>*:not(#einsteigen):not(#gatterKnopf){display:none}
+/* v1.0 Linkshänder: Bedienung gespiegelt */
+body.links #lenkschieber{left:auto;right:calc(2rem + env(safe-area-inset-right))}
+body.links #pedale{right:auto;left:calc(1.2rem + env(safe-area-inset-left));flex-direction:row-reverse}
+body.links #hebel{right:auto;left:calc(1.2rem + env(safe-area-inset-left))}
+body.links #gangTasten{right:auto;left:calc(12.6rem + env(safe-area-inset-left))}
+body.links #joystick{left:auto;right:calc(2.5rem + env(safe-area-inset-right))}
+/* v1.0 Handy (Querformat mit wenig Höhe): Leiste im Menü, kleinere Karten */
+body.handy #leiste{display:none}
+body.handy #menueKnopf{display:flex}
+body.handy.menueAuf #leiste{display:flex;top:4.6rem;left:50%;flex-wrap:wrap;justify-content:center;max-width:70vw}
+body.handy #obenLinks{width:15rem;left:calc(1rem + env(safe-area-inset-left))}
+body.handy #auftragText{font-size:1rem}
+body.handy #kontext{top:4.6rem}
+body.handy.menueAuf #kontext{top:9rem}
+body.handy #zustandAnz{display:none}
+body.handy #armaturen{width:21rem}
+body.handy #brettListe{grid-template-columns:repeat(2,1fr)}
+body.handy #angebot{grid-template-columns:repeat(3,1fr)}
+body.handy #einfuehrung{top:10rem;font-size:1rem}
+.decke{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(10,13,16,.55);padding:1rem}
+.decke .karte{width:min(34rem,92vw);padding:1.6rem 1.8rem;display:flex;flex-direction:column;gap:.9rem}
+h1{margin:0;font-size:3rem;line-height:1.05}
+.decke p{margin:0;font-size:1.15rem}
+.decke ul{margin:0;padding-left:1.2rem;font-size:1.05rem;line-height:1.45}
+.gross{background:#2e8b47;color:#fff;border-radius:.9rem;font-size:1.5rem;font-weight:700;padding:.9rem 1.2rem;min-height:44px}
+.gross:disabled{background:#c4c9d0;color:#4a5263}
+.zweit{background:#e3e7ee;color:#15191e;border-radius:.9rem;font-size:1.2rem;font-weight:600;padding:.8rem 1rem;min-height:44px}
+.zeile{display:flex;gap:.6rem;flex-wrap:wrap}
+.zeile>*{flex:1}
+.info{font-size:.95rem;color:#4a5263}
+.decke p.copy{font-size:.75rem;color:#8a92a0;text-align:right;margin-top:-.4rem}
+details{font-size:1rem}
+details summary{cursor:pointer;font-weight:700;padding:.3rem 0}
+#quer{display:none;position:fixed;inset:0;background:#0f1215;align-items:center;justify-content:center;text-align:center;font-size:1.6rem;font-weight:700;padding:2rem;z-index:20}
+@media (orientation:portrait){#quer{display:flex}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}
+</script>
+</head>
+<body>
+<canvas id="bild" aria-label="Blick aus der Traktorkabine"></canvas>
+
+<div id="obenLinks">
+  <div id="auftrag" class="karte" role="button" aria-live="polite" aria-label="Aufgaben öffnen">
+    <div style="flex:1">
+      <div class="kopf" id="auftragKopf"></div>
+      <div id="auftragText"></div>
+      <div id="leihUhr" hidden></div>
+    </div>
+    <div id="kompass">
+      <svg id="pfeil" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 15-6-3-6 3z" fill="#d9831f"/></svg>
+      <span id="distanz"></span>
+    </div>
+  </div>
+  <div id="rang" class="karte" aria-label="Rang">
+    <div id="rangKopf"><span id="rangName"></span><span id="rangText"></span></div>
+    <div id="rangBalken"><div></div></div>
+  </div>
+</div>
+
+<button class="knopf" id="menueKnopf" data-aktion="menue" aria-label="Menü">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
+</button>
+<div id="leiste">
+  <button class="knopf" data-aktion="modus" aria-label="Automatik oder Manuell"><span id="modusKnopf">A</span></button>
+  <button class="knopf" id="motorKnopf" data-aktion="motor" aria-label="Motor starten oder abstellen">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" stroke="#fff" stroke-width="2" fill="none"/><path d="M12 12h9M18 12v3M21 12v2" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
+  </button>
+  <button class="knopf" data-aktion="hupe" aria-label="Hupe">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l6 4V6L7 10H3zM16 9a4 4 0 0 1 0 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+  <button class="knopf" id="werkzeugKnopf" data-aktion="werkzeug" aria-label="Werkzeug wechseln" style="width:auto;padding:0 .8rem;font-size:1rem">
+    <span id="werkzeugText"></span>
+  </button>
+  <button class="knopf" id="anhaengerKnopf" data-aktion="anhaenger" aria-label="Anhänger wählen" style="width:auto;padding:0 .7rem;font-size:1rem;gap:.35rem">
+    <svg viewBox="0 0 24 24" aria-hidden="true" style="width:1.5rem;height:1.5rem"><path d="M2 9h14v6H2zM16 13h6M6 15v2M12 15v2" stroke="#ffd34d" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="1.6" fill="#ffd34d"/><circle cx="12" cy="18" r="1.6" fill="#ffd34d"/></svg>
+    <span id="anhaengerText"></span>
+  </button>
+  <button class="knopf" id="kameraKnopf" data-aktion="kamera" aria-label="Kamera: Kabine oder Aussen">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" stroke="#fff" stroke-width="2" fill="none"/></svg>
+  </button>
+  <button class="knopf" id="tonKnopf" data-aktion="ton" aria-label="Ton an oder aus">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l6 4V6L7 10H3zM16 9a4 4 0 0 1 0 6M19 6a8 8 0 0 1 0 12" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </button>
+</div>
+
+<button id="pause" class="knopf karte" data-aktion="pause" aria-label="Pause">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1.5" fill="#15191e"/><rect x="14" y="4" width="4" height="16" rx="1.5" fill="#15191e"/></svg>
+</button>
+
+<div id="lenkschieber" role="slider" aria-label="Lenkung – nach links oder rechts schieben" aria-valuemin="-1" aria-valuemax="1">
+  <div id="lenkknopf">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l-5 6 5 6M15 6l5 6-5 6" stroke="#15191e" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  </div>
+</div>
+<div id="joystick" aria-label="Gehen"><div></div></div>
+<div id="fussHinweis" data-text="fussHinweis"></div>
+
+<div id="muenzen" class="karte" aria-label="Münzen"><i aria-hidden="true"></i><span id="muenzZahl">0</span></div>
+<div id="zustandAnz" class="karte" aria-label="Zustand des Traktors">
+  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L3.6 17.4a1.6 1.6 0 0 0 2.3 2.3l5.9-5.9a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.1-.6-.6-2.1z" fill="#4a5263"/></svg>
+  <div id="zustandBalken"><div></div></div>
+  <span id="zustandText"></span>
+</div>
+
+<div id="kontext">
+  <button class="aktion blau" id="ladenKnopf" data-aktion="laden" data-text="hofladen" hidden></button>
+  <button class="aktion blau" id="gestaltenKnopf" data-aktion="gestalten" data-text="gestalten" hidden></button>
+  <button class="aktion" id="reparieren" data-aktion="reparieren" hidden></button>
+  <button class="aktion" id="aufgabeAktion" data-aktion="aufgabeAktion" hidden></button>
+  <button class="aktion blau" id="tanken" data-aktion="tanken" hidden></button>
+  <button class="aktion" id="abkuppeln" data-aktion="abkuppeln" data-text="abkuppeln" hidden></button>
+  <button class="aktion" id="ankuppeln" data-aktion="ankuppeln" data-text="ankuppeln" hidden></button>
+  <button class="aktion grau" id="aussteigen" data-aktion="aussteigen" data-text="aussteigen" hidden></button>
+  <button class="aktion" id="gatterKnopf" data-aktion="gatter" hidden></button>
+  <button class="aktion blau" id="einsteigen" data-aktion="einsteigen" data-text="einsteigen" hidden></button>
+</div>
+<div id="rueckHinweis" data-text="rueckansicht" hidden></div>
+<div id="banner" role="status" hidden></div>
+<div id="einfuehrung" class="karte" hidden>
+  <span id="einfText"></span>
+  <button class="zweit" data-aktion="einfSkip" data-text="ueberspringen"></button>
+</div>
+
+<div id="hebel">
+  <div class="hebel" id="hebelHub" role="slider" aria-label="Lader heben oder senken">
+    <div class="knauf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M7 9l5-5 5 5M7 15l5 5 5-5" stroke="#15191e" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <span data-text="heben"></span>
+  </div>
+  <div class="hebel" id="hebelKipp" role="slider" aria-label="Werkzeug ankippen oder auskippen">
+    <div class="knauf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a8 8 0 0 1 12 0M6 16a8 8 0 0 0 12 0M15 5l3 3-3 1M15 19l3-3-3-1" stroke="#15191e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <span data-text="kippen"></span>
+  </div>
+</div>
+
+<div id="meldung" role="status" hidden></div>
+<div id="warnung" role="status" hidden></div>
+
+<div id="armaturen">
+  <div>
+    <div><span id="tempo">0</span> <span class="klein" data-text="kmh"></span> <span class="klein" id="tempoMax"></span></div>
+    <div class="balken"><div id="drehBalken"></div></div>
+    <div class="klein" data-text="drehzahl"></div>
+  </div>
+  <div id="tankAnz" aria-label="Diesel">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h8v18H5zM13 8h2l2 2v7a1.5 1.5 0 0 0 3 0V8l-3-3M7 5v5h4V5z" fill="#e0a800" fill-rule="evenodd"/></svg>
+    <div class="balken" id="tankBalken"><div></div></div>
+    <div class="klein" data-text="diesel"></div>
+  </div>
+  <div style="text-align:center">
+    <div class="klein" data-text="gang"></div>
+    <div id="gang">1</div>
+    <div class="klein" id="modusText"></div>
+  </div>
+</div>
+
+<div id="gangTasten">
+  <button class="knopf" data-aktion="runter" aria-label="Gang runter">−</button>
+  <button class="knopf" data-aktion="hoch" aria-label="Gang hoch">+</button>
+</div>
+
+<div id="pedale">
+  <button class="pedal" id="bremse" aria-label="Bremse"><i></i><i></i><span>Bremse</span></button>
+  <button class="pedal" id="gas" aria-label="Gas"><i></i><i></i><i></i><span>Gas</span></button>
+</div>
+
+<div id="start" class="decke">
+  <div class="karte">
+    <h1 data-text="titel"></h1>
+    <p data-text="untertitel1"></p>
+    <div id="profilListe"></div>
+    <div id="profilNeu" class="zeile" hidden>
+      <input id="profilName" type="text" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Spitzname">
+      <button class="zweit" id="profilAnlegen" data-text="anlegen"></button>
+    </div>
+    <p class="info" data-text="profilName"></p>
+    <div id="rangliste" hidden></div>
+    <button class="gross" id="losKnopf" data-aktion="los" data-text="losfahren"></button>
+    <div class="zeile">
+      <button class="zweit" data-aktion="einstellungen" data-text="einstellungen"></button>
+    </div>
+    <p class="info" data-text="hinweisTon"></p>
+    <p class="copy" data-text="copyright"></p>
+  </div>
+</div>
+
+<div id="brett" class="decke" hidden>
+  <div class="karte">
+    <div class="kopfzeile"><h1 data-text="brettTitel"></h1><div id="brettMuenzen"></div></div>
+    <p class="info" data-text="brettInfo"></p>
+    <div id="brettListe"></div>
+    <button class="gross" data-aktion="brettZu" data-text="zurueck"></button>
+  </div>
+</div>
+
+<div id="raenge" class="decke" hidden>
+  <div class="karte">
+    <div class="kopfzeile"><h1 data-text="raengeTitel"></h1><div id="raengePunkte"></div></div>
+    <p id="raengeNoch"></p>
+    <div id="raengeListe"></div>
+    <p class="info" data-text="raengeInfo"></p>
+    <button class="gross" data-aktion="raengeZu" data-text="zurueck"></button>
+  </div>
+</div>
+
+<div id="ergebnis" class="decke" hidden>
+  <div class="karte">
+    <h1 data-text="ergebnisTitel"></h1>
+    <div id="ergebnisAufgabe"></div>
+    <div id="ergebnisListe"></div>
+    <div id="ergebnisWertung" class="wertung"></div>
+    <button class="gross" data-aktion="ergebnisZu" data-text="eWeiter"></button>
+  </div>
+</div>
+
+<div id="einstellungen" class="decke" hidden>
+  <div class="karte">
+    <h1 data-text="einstellungen"></h1>
+    <div id="einstInhalt" style="display:flex;flex-direction:column;gap:.7rem"></div>
+    <button class="gross" data-aktion="einstZu" data-text="zurueck"></button>
+  </div>
+</div>
+
+<div id="codeFenster" class="decke" hidden>
+  <div class="karte">
+    <h1 data-text="codeTitel"></h1>
+    <input id="codeEingabe" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" aria-label="Code">
+    <p class="info" id="codeMeldung"></p>
+    <button class="gross" id="codeOk" data-text="codeEinloesen"></button>
+    <button class="zweit" id="codeZu" data-text="abbrechen"></button>
+  </div>
+</div>
+
+<div id="pausemenue" class="decke" hidden>
+  <div class="karte">
+    <h1 data-text="pause"></h1>
+    <button class="gross" data-aktion="weiter" data-text="weiter"></button>
+    <div class="zeile">
+      <button class="zweit" data-aktion="brett" data-text="brettTitel"></button>
+      <button class="zweit" data-aktion="neu" data-text="neu"></button>
+      <button class="zweit" data-aktion="modus"><span data-text="automatik"></span> / <span data-text="manuell"></span></button>
+    </div>
+    <div class="zeile">
+      <button class="zweit" data-aktion="ton"><span data-text="ton"></span>: <span id="tonStatus">an</span></button>
+      <button class="zweit" data-aktion="einstellungen" data-text="einstellungen"></button>
+      <button class="zweit" data-aktion="profile" data-text="profile"></button>
+    </div>
+    <details><summary data-text="hilfeTitel"></summary><ul id="hilfe"></ul></details>
+    <p class="info" id="zustand"></p>
+    <p class="info"><span data-text="version"></span> <span id="version"></span> · <span id="fps">–</span> <span data-text="bilder"></span></p>
+  </div>
+</div>
+
+<div id="gestalten" hidden></div>
+
+<div id="laden" class="decke" hidden>
+  <div class="karte">
+    <div id="ladenKopf">
+      <h1 data-text="hofladen"></h1>
+      <div id="ladenMuenzen"></div>
+    </div>
+    <div id="angebot"></div>
+    <p class="info" data-text="ladenInfo"></p>
+    <button class="gross" data-aktion="ladenZu" data-text="schliessen"></button>
+  </div>
+</div>
+
+<div id="quer" data-text="quer"></div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
