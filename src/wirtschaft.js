@@ -41,6 +41,10 @@ export const TEXT_PREISE = [40, 60, 90, 135];          // Stufe 1 Weiss, 2 Farbe
 
 // Tanken (v1.0 Tank): Volltank etwa 20–30 Münzen
 export const DIESEL = { preisVoll: 30, warn: 0.1 };
+// v1.2 (PLAN 19.12.2026 „Tank leer“): Kanister zu Fuss holen; Notkanister gratis, wenn der Tank leer ist und die Münzen
+// nicht reichen; neue Profile starten mit 30 Münzen
+export const KANISTER = { preis: 10, menge: 0.25 };
+export const START_MUENZEN = 30;
 export const tankKosten = fehlend => Math.max(1, Math.round(fehlend * DIESEL.preisVoll));
 
 // ---- Rang und Punkte ----

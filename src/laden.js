@@ -28,7 +28,10 @@ export const tuningSumme = t => Object.keys(TUNING).reduce((s, k) => s + t[k], 0
 const hex = n => '#' + n.toString(16).padStart(6, '0');
 
 // Liste neu aufbauen; aktion(art, id) mit art = 'lack' | 'waehlen' | 'geraet' | 'tuning' | 'drossel' | 'drosselStufe'
+// v1.1 „Erst ansehen, dann kaufen“: Waren werden nicht mehr direkt gekauft, sondern mit aktion('ansehen', { art, id })
+// am Traktor gezeigt; gekauft wird erst in der Anprobe-Leiste. Ansehen geht auch bei zu wenig Münzen (Sparziel).
 export function baueLaden(liste, stand, aktion) {
+  const ansehen = (art, id) => () => aktion('ansehen', { art, id });
   liste.textContent = '';
   const kopf = text => {
     const h = document.createElement('h2');
@@ -60,19 +63,15 @@ export function baueLaden(liste, stand, aktion) {
   for (const [id, l] of Object.entries(LACKE)) {
     if (stand.lacke.includes(id)) {
       const g = stand.lack === id;
-      ware(l.lack, l.name, T.gekauft, g ? T.gewaehlt : T.waehlen, !g, () => aktion('waehlen', id), g);
+      ware(l.lack, l.name, T.gekauft, g ? T.gewaehlt : T.ansehen, !g, ansehen('lack', id), g);
     } else {
-      const ok = stand.muenzen >= lp;
-      ware(l.lack, l.name, T.preis(lp), ok ? T.kaufen : T.zuWenigKurz, ok, () => aktion('lack', id));
+      ware(l.lack, l.name, T.preis(lp), T.ansehen, true, ansehen('lack', id));
     }
   }
   kopf(T.geraeteKopf);
   for (const [id, g] of Object.entries(GERAETE)) {
     if (stand.geraete[id]) ware(g.farbe, g.name, T.gekauft, T.gekauft, false, () => {});
-    else {
-      const ok = stand.muenzen >= g.preis;
-      ware(g.farbe, g.name, T.preis(g.preis), ok ? T.kaufen : T.zuWenigKurz, ok, () => aktion('geraet', id));
-    }
+    else ware(g.farbe, g.name, T.preis(g.preis), T.ansehen, true, ansehen('geraet', id));
   }
   // Tuning (v0.5)
   kopf(T.tuning(Math.round(40 + tuningSumme(stand.tuning) * TUNING_JE_STUFE.kmh)));
@@ -80,12 +79,10 @@ export function baueLaden(liste, stand, aktion) {
     const stufe = stand.tuning[id];
     const name = `${t.name} ${T.stufe(stufe)}`;
     if (stufe >= TUNING_PREISE.length) { ware(t.farbe, name, T.tuningVoll, T.gekauft, false, () => {}); continue; }
-    const preis = TUNING_PREISE[stufe], ok = stand.muenzen >= preis;
-    ware(t.farbe, name, T.preis(preis), ok ? T.tuningKaufen(stufe + 1) : T.zuWenigKurz, ok, () => aktion('tuning', id));
+    ware(t.farbe, name, T.preis(TUNING_PREISE[stufe]), T.ansehenStufe(stufe + 1), true, ansehen('tuning', id));   // v1.1
   }
   if (!stand.drossel) {
-    const ok = stand.muenzen >= DROSSEL.preis;
-    ware(0xe0a800, T.drossel, T.preis(DROSSEL.preis), ok ? T.kaufen : T.zuWenigKurz, ok, () => aktion('drossel'));
+    ware(0xe0a800, T.drossel, T.preis(DROSSEL.preis), T.ansehen, true, ansehen('drossel'));
   } else {
     const w = stand.drosselWert;
     ware(0xe0a800, T.drossel + ': ' + (w ? w + ' km/h' : T.aus), T.drosselInfo, T.drosselAendern, true, () => aktion('drosselStufe'));

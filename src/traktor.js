@@ -498,8 +498,10 @@ export class Fahrzeug {
     this.drossel = 0;       // km/h im 4. Gang, 0 = aus
     this.schaden = 0;       // Schadenstufe 0..5
     this.stotter = 0;       // laufendes Stottern (s)
-    // v1.0 (PLAN 16.12.2026 „v1.0 Tank“): Tank 0..1, Verbrauch nach Last; leer = Reserve-Kriechgang 5 km/h
+    // v1.0 (PLAN 16.12.2026 „v1.0 Tank“): Tank 0..1, Verbrauch nach Last
+    // v1.2 (PLAN 19.12.2026 „Tank leer“, ersetzt den Kriechgang): leer = Motor stottert und geht aus, startet nicht mehr
     this.tank = 1;
+    this.dieselAus = false;   // Motor ging aus, weil der Tank leer ist
     this.lastFaktor = 1;    // schwere Geräte und Tuning brauchen mehr (von main gesetzt)
     this.extraWider = 0;    // Zusatzwiderstand in N (Grubber im Boden)
     this.reset(0, 0, 0);
@@ -513,8 +515,7 @@ export class Fahrzeug {
   gangVmax(gang) {
     const basis = VMAX_KMH[gang] / 3.6;
     const vT = gang > 0 ? basis * this.faktorTuning : basis;
-    const v = Math.max(vT * this.zustand, Math.min(vT, MIN_TEMPO));
-    return this.tank > 0 ? v : Math.min(v, MIN_TEMPO);
+    return Math.max(vT * this.zustand, Math.min(vT, MIN_TEMPO));
   }
   // zurzeit erreichbares Höchsttempo im 4. Gang (km/h), für die Tacho-Marke
   get erreichbar() { return this.gangVmax(4) * 3.6; }
@@ -595,6 +596,8 @@ export class Fahrzeug {
     // Stottern ab Schadenstufe 3: kurze Aussetzer beim Gasgeben
     this.stotter = Math.max(0, this.stotter - dt);
     if (this.motorAn && this.schaden >= 3 && gas > 0.1 && this.stotter === 0 && Math.random() < dt * (this.schaden - 2) * 0.35) this.stotter = 0.22;
+    // v1.2: kurz vor leer stottert der Motor
+    if (this.motorAn && this.tank < 0.012 && gas > 0.1 && this.stotter === 0 && Math.random() < dt * 1.5) this.stotter = 0.3;
     const fAntrieb = gas * fMax * kurve * richt * (this.stotter > 0 ? 0.15 : 1);
     const fHang = M * G * sinA;
     const crr = ROLL[this.welt.untergrund(this.x, this.z)] || 0.03;
@@ -602,6 +605,7 @@ export class Fahrzeug {
     const fWider = crr * M * G + ein.bremse * 0.65 * M * G + (gas < 0.05 && this.motorAn ? 1800 : 0) + (this.motorAn ? 0 : 0.7 * M * G) + this.extraWider;
     // Verbrauch: Volltank reicht etwa 35 Minuten Fahren (3–4 Aufgaben); Leerlauf wenig, Gas und Last mehr
     if (this.motorAn) this.tank = Math.max(0, this.tank - (0.15 + 0.85 * gas * this.lastFaktor) / 1200 * dt);
+    if (this.motorAn && this.tank <= 0) { this.motorAn = false; this.dieselAus = true; }
 
     const fNetto = fAntrieb - fHang;
     if (!(this.v === 0 && Math.abs(fNetto) <= fWider)) {

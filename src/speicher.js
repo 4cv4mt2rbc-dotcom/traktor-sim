@@ -49,13 +49,15 @@ export function ladeVerzeichnis(test) {
 }
 export function speichereVerzeichnis(v, test) { return schreib(VERZ + s(test), v); }
 
-export function neuesProfil(v, name, test) {
+// v1.2: start = Anfangsstand des neuen Profils (z. B. Startgeld)
+export function neuesProfil(v, name, test, start) {
   if (v.profile.length >= MAX_PROFILE) return null;
   let n = 1;
   while (v.profile.some(p => p.id === 'p' + n)) n++;
   const p = { id: 'p' + n, name: nameOk(name) || `Profil ${n}` };
   v.profile.push(p);
   v.aktiv = p.id;
+  if (start) schreib(PROFIL + p.id + s(test), start);
   speichereVerzeichnis(v, test);
   return p;
 }

@@ -1,6 +1,6 @@
 // Offline (PLAN 16.12.2026 „v1.0 Offline“): alle Dateien des Spiels im Gerät zwischenspeichern.
 // Netz zuerst (immer die neueste Version), ohne Netz aus dem Zwischenspeicher. Es wird nichts hochgeladen.
-const CACHE = 'traktor-sim-1.0.2';
+const CACHE = 'traktor-sim-1.2.0';
 const DATEIEN = [
   './', './index.html', './version.json', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',
@@ -8,7 +8,7 @@ const DATEIEN = [
   './vendor/barlow/barlow-latin-500-normal.woff2', './vendor/barlow/barlow-latin-600-normal.woff2', './vendor/barlow/barlow-latin-700-normal.woff2',
   './src/main.js', './src/texte.js', './src/welt.js', './src/traktor.js', './src/gestalten.js', './src/getriebe.js', './src/steuerung.js',
   './src/ton.js', './src/lader.js', './src/auftrag.js', './src/anhaenger.js', './src/spiegel.js', './src/laden.js', './src/speicher.js',
-  './src/form.js', './src/aufgaben.js', './src/wirtschaft.js', './src/tiere.js', './src/aussteigen.js'
+  './src/form.js', './src/aufgaben.js', './src/wirtschaft.js', './src/tiere.js', './src/aussteigen.js', './src/anprobe.js'
 ];
 
 self.addEventListener('install', e => {

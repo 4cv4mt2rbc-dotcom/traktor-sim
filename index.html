@@ -186,6 +186,8 @@ button:focus-visible{outline:3px solid #ffd34d;outline-offset:2px}
 #tempoMax.rot{color:#ff5a4e}
 #kameraKnopf.an{box-shadow:inset 0 0 0 .2rem #ffd34d}
 /* v0.4 Gestalten: Fahr-Bedienung ausblenden, eigene Werkzeuge links und rechts */
+body.anprobe #obenLinks,body.anprobe #leiste,body.anprobe #kontext,body.anprobe #lenkschieber,body.anprobe #hebel,body.anprobe #menueKnopf,
+body.anprobe #armaturen,body.anprobe #gangTasten,body.anprobe #pedale,body.anprobe #pause,body.anprobe #warnung,body.anprobe #zustandAnz,
 body.gestalten #obenLinks,body.gestalten #leiste,body.gestalten #kontext,body.gestalten #lenkschieber,body.gestalten #hebel,body.gestalten #menueKnopf,
 body.gestalten #armaturen,body.gestalten #gangTasten,body.gestalten #pedale,body.gestalten #pause,body.gestalten #warnung,body.gestalten #zustandAnz{display:none}
 #gSeiten{position:fixed;top:1rem;left:50%;transform:translateX(-50%);display:flex;gap:.5rem}
@@ -225,6 +227,23 @@ body.gestalten #armaturen,body.gestalten #gangTasten,body.gestalten #pedale,body
 .gWahl .zweit.an{box-shadow:inset 0 0 0 .2rem #2e8b47}
 .gListe{display:grid;grid-template-columns:repeat(2,1fr);gap:.6rem}
 #ladenKopf{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+/* v1.1 Anprobe: Leiste unten, Traktor bleibt frei sichtbar */
+#anprobe{position:fixed;left:50%;bottom:calc(.8rem + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:12;width:min(44rem,95vw)}
+#anprobe .karte{padding:1rem 1.2rem;display:flex;flex-direction:column;gap:.5rem;box-shadow:0 .4rem 1.4rem rgba(0,0,0,.45)}
+#anprobeKopf{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
+#anprobeKopf h2{margin:0;font-size:1.6rem}
+#anprobeMuenzen{font-size:1.2rem;font-weight:700;white-space:nowrap}
+#anprobe p{margin:0}
+#anprobeKnoepfe .gross{flex:2}
+#anprobeDrehen{position:fixed;left:50%;top:calc(.8rem + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(22,25,30,.8);color:#fff;
+  border-radius:.7rem;padding:.4rem .9rem;font-size:.95rem;font-weight:600;white-space:nowrap;z-index:12;pointer-events:none}
+body:not(.anprobe) #anprobeDrehen{display:none}
+body.handy #anprobe .karte{padding:.6rem .8rem;gap:.35rem}
+body.handy #anprobeKopf h2{font-size:1.25rem}
+body.handy #anprobe .gross{font-size:1.15rem;padding:.6rem .8rem}
+body.handy #anprobe .zweit{font-size:1rem;padding:.55rem .7rem}
+.ware.probe{box-shadow:inset 0 0 0 .2rem #e0a800}
+.ware button.zweit{background:#e3e7ee;color:#15191e}
 #ladenMuenzen{font-size:1.4rem;font-weight:700}
 #meldung{position:fixed;left:50%;bottom:11rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:#2e8b47;font-size:1.25rem;font-weight:700;white-space:nowrap}
 #meldung.schlecht{background:#d9831f}
@@ -250,8 +269,9 @@ body.fuss #joystick{display:flex}
 body.fuss #fussHinweis{display:block}
 body.fuss #lenkschieber,body.fuss #hebel,body.fuss #armaturen,body.fuss #gangTasten,body.fuss #pedale,body.fuss #leiste,body.fuss #warnung,
 body.fuss #menueKnopf,body.fuss #zustandAnz{display:none}
-body:not(.fuss) #einsteigen,body:not(.fuss) #gatterKnopf{display:none}
-body.fuss #kontext>*:not(#einsteigen):not(#gatterKnopf){display:none}
+body:not(.fuss) #einsteigen,body:not(.fuss) #gatterKnopf,body:not(.fuss) #kanisterKaufen,body:not(.fuss) #dieselEinfuellen,body:not(.fuss) #rennen{display:none}
+body.fuss #kontext>*:not(#einsteigen):not(#gatterKnopf):not(#kanisterKaufen):not(#dieselEinfuellen):not(#rennen){display:none}
+#rennen.an{background:#2e8b47;color:#fff;box-shadow:inset 0 0 0 .2rem #fff}
 /* v1.0 Linkshänder: Bedienung gespiegelt */
 body.links #lenkschieber{left:auto;right:calc(2rem + env(safe-area-inset-right))}
 body.links #pedale{right:auto;left:calc(1.2rem + env(safe-area-inset-left));flex-direction:row-reverse}
@@ -261,6 +281,7 @@ body.links #joystick{left:auto;right:calc(2.5rem + env(safe-area-inset-right))}
 /* v1.0 Handy (Querformat mit wenig Höhe): Leiste im Menü, kleinere Karten */
 body.handy #leiste{display:none}
 body.handy #menueKnopf{display:flex}
+body.handy.anprobe #menueKnopf,body.handy.gestalten #menueKnopf,body.handy.fuss #menueKnopf{display:none}
 body.handy.menueAuf #leiste{display:flex;top:4.6rem;left:50%;flex-wrap:wrap;justify-content:center;max-width:70vw}
 body.handy #obenLinks{width:15rem;left:calc(1rem + env(safe-area-inset-left))}
 body.handy #auftragText{font-size:1rem}
@@ -370,6 +391,10 @@ details summary{cursor:pointer;font-weight:700;padding:.3rem 0}
   <button class="aktion grau" id="aussteigen" data-aktion="aussteigen" data-text="aussteigen" hidden></button>
   <button class="aktion" id="gatterKnopf" data-aktion="gatter" hidden></button>
   <button class="aktion blau" id="einsteigen" data-aktion="einsteigen" data-text="einsteigen" hidden></button>
+  <!-- v1.2 Tank leer: zu Fuss Kanister holen -->
+  <button class="aktion blau" id="kanisterKaufen" data-aktion="kanisterKaufen" hidden></button>
+  <button class="aktion blau" id="dieselEinfuellen" data-aktion="dieselEinfuellen" data-text="dieselEinfuellen" hidden></button>
+  <button class="aktion" id="rennen" data-aktion="rennen" data-text="rennen" hidden></button>
 </div>
 <div id="rueckHinweis" data-text="rueckansicht" hidden></div>
 <div id="banner" role="status" hidden></div>
@@ -518,6 +543,16 @@ details summary{cursor:pointer;font-weight:700;padding:.3rem 0}
     <div id="angebot"></div>
     <p class="info" data-text="ladenInfo"></p>
     <button class="gross" data-aktion="ladenZu" data-text="schliessen"></button>
+  </div>
+</div>
+
+<!-- v1.1 Erst ansehen, dann kaufen -->
+<div id="anprobeDrehen" data-text="probeDrehen" hidden></div>
+<div id="anprobe" hidden>
+  <div class="karte">
+    <div id="anprobeKopf"><h2 id="anprobeName"></h2><div id="anprobeMuenzen"></div></div>
+    <p class="info" id="anprobeInfo"></p>
+    <div class="zeile" id="anprobeKnoepfe"></div>
   </div>
 </div>
 

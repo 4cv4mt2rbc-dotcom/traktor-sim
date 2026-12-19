@@ -13,8 +13,9 @@ import { Lader } from './lader.js';
 import { Anhaenger } from './anhaenger.js';
 import { Spiegel } from './spiegel.js';
 import { Fuss } from './aussteigen.js';
+import { Anprobe } from './anprobe.js';
 import { LACKE, TUNING, TUNING_PREISE, TUNING_JE_STUFE, DROSSEL, tuningSumme, baueLaden } from './laden.js';
-import { GERAETE, lackPreis, miete, PUNKTE, ERFOLGE, rangVon, rangInfo, rangName, tankKosten, DIESEL, RAENGE, schwelle } from './wirtschaft.js';
+import { GERAETE, lackPreis, miete, PUNKTE, ERFOLGE, rangVon, rangInfo, rangName, tankKosten, DIESEL, KANISTER, START_MUENZEN, RAENGE, schwelle } from './wirtschaft.js';
 import { Aufgaben, AUFGABEN } from './aufgaben.js';
 import { ladeVerzeichnis, speichereVerzeichnis, neuesProfil, loescheProfil, ladeProfil, speichereProfil, nameOk, MAX_PROFILE } from './speicher.js';
 
@@ -62,6 +63,7 @@ function baueStand(roh) {
     erfolge: {},
     aufgaben: { erledigt: {}, letzte: [], zuletzt: '', best: null },
     tank: zahl(roh.tank, 0, 1, 1),
+    kanister: roh.kanister === true,   // v1.2: Kanister Diesel in der Hand (zu Fuss)
     einfuehrung: roh.einfuehrung === true || (roh.einfuehrung === undefined && Math.round(zahl(roh.auftraege, 0, 1e6, 0)) > 0)
   };
   if (st.drossel && DROSSEL.stufen.includes(roh.drosselWert)) st.drosselWert = roh.drosselWert;
@@ -180,7 +182,7 @@ function aussenSchritt(dt) {
   aussen.lookAt(aussenBlick);
 }
 
-// Zustände: start | fahren | fuss | pause | laden | gestalten | code | brett | ergebnis | einstellungen
+// Zustände: start | fahren | fuss | pause | laden | anprobe | gestalten | code | brett | ergebnis | einstellungen | raenge
 let zustand = 'start';
 let anstossZeit = 0;
 const lichtZiel = new THREE.Vector3(), lichtVersatz = new THREE.Vector3(-45, 70, -60);
@@ -344,7 +346,110 @@ function ladenAktion(art, id) {
 }
 function zeigeLaden() {
   $('ladenMuenzen').textContent = T.preis(stand.muenzen);
-  baueLaden($('angebot'), stand, ladenAktion);
+  baueLaden($('angebot'), stand, (art, id) => (art === 'ansehen' ? probeStart(id.art, id.id) : ladenAktion(art, id)));
+}
+
+// ---- v1.1 „Erst ansehen, dann kaufen“ (PLAN 18.12.2026) ----
+// Die Ware wird nur probehalber am Traktor gezeigt (drehbare Kamera); gespeichert wird erst beim Kauf.
+// „Zurück“ oder „Laden verlassen“ stellt den Traktor genau wie vorher her.
+const anprobe = new Anprobe($('bild'));
+let probe = null;        // { art, id, bild: true wenn am Traktor sichtbar }
+let probeVorher = null;  // { werkzeug, sand, anh }
+let hoerprobe = 0;       // Restzeit der Hörprobe in s
+const HOERPROBE = 2.6;
+const probeMitte = new THREE.Vector3();
+function werkzeugProbeOk() { return !(aufgaben.aktiv && aufgaben.aktiv.gehalten); }
+function anhaengerProbeOk() {
+  if (aufgaben.aktiv) return 'probeAufgabe';
+  if (anhaenger.art && (!anhaenger.angekuppelt || anhaenger.anzahlBallen > 0 || anhaenger.sand > 0 || anhaenger.wasser > 0)) return 'probeLeeren';
+  return '';
+}
+function probeStart(art, id) {
+  probe = { art, id, bild: false };
+  probeVorher = { werkzeug: lader.werkzeug, sand: !!lader.sandVoll, anh: anhaenger.art };
+  hoerprobe = 0;
+  let hinweis = '';
+  if (art === 'lack') { setzeLack(traktor, LACKE[id]); schadenZeigen(); probe.bild = true; }
+  else if (art === 'tuning') { zeigeTuning(traktor, { ...stand.tuning, [id]: stand.tuning[id] + 1 }); probe.bild = true; }
+  else if (art === 'geraet') {
+    if (GERAETE[id].art === 'werkzeug') {
+      if (werkzeugProbeOk()) { lader.setzeWerkzeug(id); lader.setzeSand(false); probe.bild = true; } else hinweis = T.probeBallen;
+    } else {
+      const grund = anhaengerProbeOk();
+      if (!grund) { lage(); anhaenger.waehle(id, traktor.gruppe, fz.richtung, ladeY()); probe.bild = true; } else hinweis = T[grund];
+    }
+  }
+  setzeZustand('anprobe');
+  anprobe.start(4.5 + (anhaenger.art ? anhaenger.daten.laenge + 1 : 0));
+  zeigeProbe(hinweis);
+}
+// Traktor wieder wie vor der Anprobe (gekaufte Teile sind dann schon im Stand bzw. in probeVorher)
+function probeEnde() {
+  const v = probeVorher;
+  probe = null; probeVorher = null; hoerprobe = 0;
+  anprobe.stop();
+  for (const m of welt.schuppen) m.visible = true;
+  steuerung.blick.gier = 0; steuerung.blick.nick = 0;
+  setzeLack(traktor, LACKE[stand.lack]); schadenZeigen();
+  zeigeTuning(traktor, stand.tuning);
+  if (!v) return;
+  if (lader.werkzeug !== v.werkzeug) lader.setzeWerkzeug(v.werkzeug);
+  lader.setzeSand(v.sand);
+  if (anhaenger.art !== v.anh) { lage(); anhaenger.waehle(v.anh, traktor.gruppe, fz.richtung, ladeY()); }
+}
+function zeigeProbe(hinweis = '') {
+  const { art, id } = probe, info = [];
+  let name, preis = 0, hat = false;
+  if (art === 'lack') {
+    name = LACKE[id].name; hat = stand.lacke.includes(id); preis = lackPreis(stand.lacke.length - 1);
+    info.push(hat ? T.probeLackHat : T.probeLack);
+  } else if (art === 'geraet') {
+    name = GERAETE[id].name; preis = GERAETE[id].preis;
+    info.push(T.geraetInfo[id]);
+  } else if (art === 'tuning') {
+    const s = stand.tuning[id] + 1, kmh = 40 + tuningSumme(stand.tuning) * TUNING_JE_STUFE.kmh;
+    name = T.probeStufe(TUNING[id].name, s); preis = TUNING_PREISE[s - 1];
+    info.push(T.probeTempo(kmh, kmh + TUNING_JE_STUFE.kmh));
+    if (TUNING[id].zug) info.push(T.probeZug);
+    info.push(id === 'reifen' ? T.probeReifen : id === 'turbo' && s === 1 ? T.probeTurbo : T.probeUnsichtbar);
+  } else if (art === 'drossel') {
+    name = T.drossel; preis = DROSSEL.preis;
+    info.push(T.probeDrossel);
+  }
+  if (hinweis) info.push(hinweis);
+  $('anprobeName').textContent = name;
+  $('anprobeMuenzen').textContent = T.preis(stand.muenzen);
+  $('anprobeInfo').textContent = info.join(' · ');
+  $('anprobeDrehen').hidden = !probe.bild && art !== 'tuning';
+  const k = $('anprobeKnoepfe');
+  k.textContent = '';
+  const knopf = (text, klasse, klick, aus) => { const b = document.createElement('button'); b.className = klasse; b.textContent = text; b.disabled = !!aus; b.addEventListener('click', klick); k.appendChild(b); return b; };
+  if (hat) knopf(T.probeWaehlen, 'gross', () => { ladenAktion('waehlen', id); setzeZustand('laden'); });
+  else {
+    const ok = stand.muenzen >= preis;
+    knopf(ok ? T.probeKaufen(preis) : T.probeSparen(preis - stand.muenzen), 'gross', probeKaufen, !ok);
+  }
+  if (art === 'tuning') knopf(T.probeAnhoeren, 'zweit', () => { ton.init(); hoerprobe = HOERPROBE; });
+  knopf(T.probeZurueck, 'zweit', () => setzeZustand('laden'));
+  knopf(T.probeLadenZu, 'zweit', () => setzeZustand('fahren'));
+}
+function probeKaufen() {
+  const { art, id } = probe;
+  const vorher = stand.muenzen;
+  ladenAktion(art === 'lack' ? 'lack' : art, id);
+  if (stand.muenzen === vorher) return;   // nicht gekauft
+  // Gekauftes Gerät bleibt gleich am Traktor (sofern es gezeigt wurde)
+  if (art === 'geraet' && probe.bild) {
+    if (GERAETE[id].art === 'werkzeug') { probeVorher.werkzeug = id; probeVorher.sand = false; } else probeVorher.anh = id;
+  }
+  setzeZustand('laden');
+}
+// Mittelpunkt für die Kamera: Traktor, mit Anhänger etwas nach hinten
+function probeMittelpunkt() {
+  const [vx, vz] = fz.vorwaerts();
+  const zurueck = anhaenger.art && anhaenger.angekuppelt ? (anhaenger.daten.laenge + 1.5) / 2 : 0.3;
+  probeMitte.set(fz.x - vx * zurueck, hoehe(fz.x, fz.z) + 1.3, fz.z - vz * zurueck);
+  return probeMitte;
 }
 
 // ---- Aufgaben-Brett, Start, Abschluss ----
@@ -484,7 +589,8 @@ const steuerung = new Steuerung({
   runter: () => getriebe.runter(fz.v),
   modus: () => { if (!getriebe.wechselModus()) melde(T.modusGesperrt, true); },
   motor: () => {
-    if (!fz.motorAn) { fz.motorAn = true; fz.abgewuergt = false; fz.ueberhitzt = false; fz.zieh = 0; }
+    if (!fz.motorAn && fz.tank <= 0) { melde(T.keinDiesel, true); return; }   // v1.2
+    if (!fz.motorAn) { fz.motorAn = true; fz.dieselAus = false; fz.abgewuergt = false; fz.ueberhitzt = false; fz.zieh = 0; }
     else { fz.motorAn = false; fz.abgewuergt = false; }
   },
   hupe: an => ton.hupe(an),
@@ -579,6 +685,30 @@ const steuerung = new Steuerung({
     setzeZustand('fuss');
   },
   einsteigen: () => { if (zustand === 'fuss' && nahTraktor()) setzeZustand('fahren'); },
+  // v1.2 Tank leer (PLAN 19.12.2026): an der Zapfsäule Kanister kaufen (Notkanister gratis), beim Traktor einfüllen
+  kanisterKaufen: () => {
+    if (zustand !== 'fuss' || !nahZapfsaeule() || stand.kanister) return;
+    const geschenkt = notKanister();
+    if (!geschenkt) {
+      if (stand.muenzen < KANISTER.preis) { melde(T.zuWenigKurz, true); return; }
+      stand.muenzen -= KANISTER.preis;
+      zeigeMuenzen();
+      ton.muenze();
+    }
+    stand.kanister = true;
+    melde(geschenkt ? T.kanisterGeschenkt : T.kanisterGekauft);
+    sichern();
+  },
+  dieselEinfuellen: () => {
+    if (zustand !== 'fuss' || !nahTraktor() || !stand.kanister) return;
+    stand.kanister = false;
+    fz.tank = Math.min(1, fz.tank + KANISTER.menge);
+    if (fz.tank > DIESEL.warn) tankWarn = false;
+    ton.hydraulik(0);
+    melde(T.dieselEingefuellt);
+    sichern();
+  },
+  rennen: () => { if (zustand === 'fuss') fuss.renn = !fuss.renn; },
   gatter: () => { if (zustand === 'fuss' && nahGatter()) { gatter.setze(!gatter.offen); ton.hydraulik(0); } },
   einstellungen: () => { einstVorher = zustand; setzeZustand('einstellungen'); },
   einstZu: () => setzeZustand(einstVorher),
@@ -691,6 +821,12 @@ function fussTrifft(x, z, r) {
 }
 const fuss = new Fuss(hoehe, fussTrifft);
 const nahTraktor = () => Math.hypot(fuss.x - fz.x, fuss.z - fz.z) < 5;
+szene.add(fuss.kamera);   // v1.2: damit der Kanister an der Kamera sichtbar ist
+// v1.2 Zapfsäule (welt.js: rechts neben dem Tankstellen-Dach)
+const ZAPFSAEULE = { x: ORTE.tankstelle.x1 + 1, z: (ORTE.tankstelle.z0 + ORTE.tankstelle.z1) / 2 };
+const nahZapfsaeule = () => Math.hypot(fuss.x - ZAPFSAEULE.x, fuss.z - ZAPFSAEULE.z) < 4;
+// Notkanister: gratis, wenn der Tank leer ist und die Münzen nicht reichen
+const notKanister = () => fz.tank <= 0 && stand.muenzen < KANISTER.preis;
 const nahGatter = () => Math.hypot(fuss.x - ORTE.weide.gatter.x, fuss.z - ORTE.weide.gatter.z) < 6;
 
 // ---- Einführung (Fahrschule) beim ersten Start eines Profils ----
@@ -772,7 +908,7 @@ function zeigeStart() {
     const name = nameOk(ein.value);
     if (!name) { ein.focus(); return; }
     sichern();
-    if (neuesProfil(verz, name, TEST)) location.reload();
+    if (neuesProfil(verz, name, TEST, { muenzen: START_MUENZEN })) location.reload();
   });
 }
 
@@ -811,8 +947,12 @@ function setzeZustand(z) {
     if (!speicherOk) melde(T.speichernAus, true);
   }
   if (zustand === 'fuss' && z !== 'fuss') fuss.stop();
+  if (zustand === 'anprobe' && z !== 'anprobe') probeEnde();   // v1.1: ohne Kauf wieder wie vorher
   zustand = z;
   if (z === 'gestalten') { setzeRueck(false); gestalten.oeffne(); }
+  if (z === 'anprobe') { setzeRueck(false); for (const m of welt.schuppen) m.visible = false; }
+  document.body.classList.toggle('anprobe', z === 'anprobe');
+  $('anprobe').hidden = z !== 'anprobe';
   if (z === 'fuss') setzeRueck(false);
   document.body.classList.toggle('fuss', z === 'fuss');
   document.body.classList.remove('menueAuf');
@@ -856,6 +996,7 @@ function groesse() {
   aussen.aspect = w / h; aussen.updateProjectionMatrix();
   gestalten.groesse(w / h);
   fuss.groesse(w / h);
+  anprobe.groesse(w / h);
   document.body.classList.toggle('handy', h < 500);
   spiegel.setzeHandy(h < 500);
 }
@@ -990,7 +1131,7 @@ function rauchSchritt(dt, gas) {
   }
 }
 
-// Tank: Warnung ab 10 %, leer = Kriechgang (PLAN 16.12.2026 „v1.0 Tank“)
+// Tank: Warnung ab 10 % (PLAN 16.12.2026 „v1.0 Tank“); leer = Motor aus, zu Fuss Kanister holen (v1.2, PLAN 19.12.2026)
 let tankWarn = fz.tank <= DIESEL.warn, tankLeerGemeldet = fz.tank <= 0, tankPiep = 0;
 function tankSchritt(dt) {
   const geraet = anhaenger.art && anhaenger.angekuppelt ? 0.3 : 0;
@@ -1038,7 +1179,7 @@ function anzeigen() {
     $('zustandText').textContent = T.leistung(proz);
     $('zustandAnz').classList.toggle('warn', proz < 50);
     $('tempoMax').textContent = T.maxTempo(maxK);
-    $('tempoMax').classList.toggle('rot', proz < 100 || fz.reserve);
+    $('tempoMax').classList.toggle('rot', proz < 100);
   }
   // Tank
   const tp = Math.round(fz.tank * 100);
@@ -1062,10 +1203,10 @@ function anzeigen() {
   if (anstossZeit > 0) w = T.anstossen;
   else if (fz.ueberhitzt && !fz.motorAn) w = T.ueberhitzt;
   else if (fz.abgewuergt) w = T.abgewuergt;
+  else if (!fz.motorAn && fz.reserve) w = T.keinDiesel;
   else if (!fz.motorAn) w = T.motorAus;
   else if (fz.warnung === 'runterschalten') w = T.runterschalten;
   else if (fz.warnung === 'hochschalten') w = T.hochschalten;
-  else if (fz.reserve) w = T.tankLeer;
   anz.warn.textContent = w;
   anz.warn.hidden = !w;
 
@@ -1095,11 +1236,26 @@ function anzeigen() {
     const kosten = tankKosten(1 - fz.tank);
     setzeText('tanken', T.tanken(Math.min(kosten, stand.muenzen)));
   }
-  zeige('aussteigen', frei && stand0 && !werk);
+  zeige('aussteigen', frei && stand0 && (!werk || fz.reserve));   // v1.2: ohne Diesel auch in der Werkstatt
 }
 function anzeigenFuss() {
   anzeigeAufgabe(fuss.x, fuss.z, fuss.gier);
-  zeige('einsteigen', nahTraktor());
+  // v1.2 Tank leer: Pfeil zur Zapfsäule, mit Kanister zurück zum Traktor
+  if (stand.kanister) kompass({ x: fz.x, z: fz.z }, fuss.x, fuss.z, fuss.gier);
+  else if (fz.reserve) kompass(ZAPFSAEULE, fuss.x, fuss.z, fuss.gier);
+  fuss.kanister.visible = stand.kanister;
+  const kaufen = nahZapfsaeule() && !stand.kanister;
+  zeige('kanisterKaufen', kaufen);
+  if (kaufen) {
+    const gratis = notKanister(), b = $('kanisterKaufen');
+    setzeText('kanisterKaufen', gratis ? T.kanisterGratis : stand.muenzen < KANISTER.preis ? T.zuWenig2(KANISTER.preis) : T.kanisterKaufen(KANISTER.preis));
+    b.disabled = !gratis && stand.muenzen < KANISTER.preis;
+  }
+  zeige('dieselEinfuellen', nahTraktor() && stand.kanister && fz.tank < 0.995);
+  zeige('rennen', !stand.kanister);
+  $('rennen').classList.toggle('an', fuss.renn);
+  setzeText('rennen', fuss.renn ? T.rennenAn : T.rennen);
+  zeige('einsteigen', nahTraktor() && !(stand.kanister && fz.reserve));
   zeige('gatterKnopf', nahGatter());
   if (nahGatter()) setzeText('gatterKnopf', gatter.offen ? T.gatterZu : T.gatterAuf);
 }
@@ -1116,7 +1272,8 @@ function ereignisse(liste) {
 // Nur für Tests (Adresse mit ?test)
 if (TEST) {
   window.ts = {
-    fz, getriebe, lader, anhaenger, spiegel, stand, traktor, sichern, aufgaben, gatter, fuss, verz, hindernisse, ton,
+    fz, getriebe, lader, anhaenger, spiegel, stand, traktor, sichern, aufgaben, gatter, fuss, verz, hindernisse, ton, anprobe, welt,
+    get probe() { return probe; }, probeStart: (a, id) => probeStart(a, id),
     setzeSchaden: s => { stand.schaden = s; schadenZeigen(); }, tuningAnwenden, ladenAktion: (a, id) => ladenAktion(a, id),
     get gestalten() { return gestalten; }, get kameraArt() { return kameraArt; }, get zustand() { return zustand; },
     get speicherOk() { return speicherOk; },
@@ -1202,6 +1359,12 @@ function schleife(jetzt) {
     ton.motor(fz.motorAn ? fz.drehzahl : 0, 0);
     anzeigenFuss();
     if (aufgaben.aktiv && aufgaben.aktiv.fertig) abschluss();
+  } else if (zustand === 'anprobe' && hoerprobe > 0) {
+    // v1.1 Hörprobe: Motor heult mit dem Klang der nächsten Tuning-Stufe einmal auf
+    hoerprobe = Math.max(0, hoerprobe - dt);
+    const p = 1 - hoerprobe / HOERPROBE, d = hoerprobe > 0 ? 850 + 1500 * Math.sin(p * Math.PI) : 0;
+    ton.motor(d, 0.85, (tuningSumme(stand.tuning) + 1) / 12);
+    lage();
   } else {
     ton.motor(0, 0);
     lage();
@@ -1226,6 +1389,9 @@ function schleife(jetzt) {
   if (zustand === 'gestalten') {
     gestalten.setzeKamera();
     renderer.render(szene, gestalten.kamera);
+  } else if (zustand === 'anprobe') {
+    anprobe.schritt(dt, probeMittelpunkt(), fz.richtung);
+    renderer.render(szene, anprobe.kamera);
   } else if (zustand === 'fuss') {
     renderer.render(szene, fuss.kamera);
   } else if (kameraArt === 'aussen') {

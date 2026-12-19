@@ -255,6 +255,7 @@ export function baueWelt(szene, renderer) {
     g.position.set(cx, y0, cz);
     szene.add(g);
     hindernisse.push({ art: 'box', x0: cx - bx / 2, x1: cx + bx / 2, z0: cz - bz / 2, z1: cz + bz / 2 });
+    return g;
   }
   // Scheune begehbar: Wände mit Toröffnung nach Osten, Giebeldach (v0.2: Ballen einlagern)
   {
@@ -296,9 +297,10 @@ export function baueWelt(szene, renderer) {
     lager.receiveShadow = true;
     szene.add(lager);
   }
-  gebaeude(-34, 18, 14, 5, 9, 'flach', [8, 4.2]);      // Geräteschuppen
+  const schuppen = gebaeude(-34, 18, 14, 5, 9, 'flach', [8, 4.2]);   // Geräteschuppen (v1.1: bei der Anprobe ausgeblendet)
 
   // Werkstatt-Platz vor dem Schuppen: gelber Rahmen am Boden
+  let werkstattSchild;
   {
     const W = WERKSTATT, y = hoehe((W.x0 + W.x1) / 2, (W.z0 + W.z1) / 2) + 0.1;
     const gelb = new THREE.MeshStandardMaterial({ color: 0xe8b520, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -323,6 +325,7 @@ export function baueWelt(szene, renderer) {
     schild.rotation.y = Math.PI / 2;
     schild.position.set(-26.95, hoehe(-27, 18) + 5.3, 18);
     szene.add(schild);
+    werkstattSchild = schild;
   }
 
   // Bäume entlang der Ringstrasse
@@ -527,5 +530,5 @@ export function baueWelt(szene, renderer) {
   // Weltgrenze (Rechteck)
   hindernisse.push({ art: 'grenze', ...GRENZE });
 
-  return { hindernisse, licht, gatter, flaeche, versatzMat };
+  return { hindernisse, licht, gatter, flaeche, versatzMat, schuppen: [schuppen, werkstattSchild] };
 }

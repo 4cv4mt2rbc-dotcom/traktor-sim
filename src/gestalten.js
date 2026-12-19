@@ -149,6 +149,7 @@ export class Gestalten {
   }
 
   schliesse() {
+    this.probeWeg();
     this.aktiv = false;
     this.malen = null;
     this.el.hidden = true;
@@ -387,13 +388,34 @@ export class Gestalten {
 
   // ---- Panels ----
   panelStart(titel) {
+    if (titel !== this.probeTitel) this.probeWeg();   // v1.1: Anprobe endet beim Wechsel in ein anderes Fenster
     const p = this.panel;
     p.textContent = '';
     p.hidden = false;
     const h = document.createElement('h2'); h.textContent = titel; p.appendChild(h);
     return p;
   }
-  panelZu(p) { this.knopf(p, T.gPanelZu, 'gross', () => { this.panel.hidden = true; this.h.sichern(); this.aktualisiere(); }); }
+  panelZu(p) { this.knopf(p, T.gPanelZu, 'gross', () => { this.probeWeg(); this.panel.hidden = true; this.h.sichern(); this.aktualisiere(); }); }
+
+  // v1.1 „Erst ansehen, dann kaufen“: Auspuff oder Text-Stufe nur probehalber zeigen; ohne Kauf wieder wie vorher
+  probeWeg() {
+    const st = this.h.stand;
+    if (this.probeAuspuff) this.h.auspuff(st.auspuff);
+    if (this.probeText) zeichneText(this.h.traktor.textLeinwand, st.text);
+    this.probeAuspuff = null; this.probeText = 0; this.probeTitel = null;
+  }
+  // Kauf-Knopf der Anprobe: bei zu wenig Münzen grau mit „Noch n Münzen sparen“
+  probeKaufKnopf(p, preis, kauf) {
+    const st = this.h.stand, ok = st.muenzen >= preis;
+    const b = this.knopf(p, ok ? T.probeKaufen(preis) : T.probeSparen(preis - st.muenzen), 'gross', () => {
+      if (!this.h.kaufe(preis, true)) return;
+      this.probeAuspuff = null; this.probeText = 0; this.probeTitel = null;   // gekauft: nicht zurückstellen
+      kauf();
+      this.h.melde(T.gekauftMeldung);
+    });
+    b.disabled = !ok;
+    return b;
+  }
   info(p, text) { const i = document.createElement('p'); i.className = 'info'; i.textContent = text; p.appendChild(i); return i; }
   kaufKnopf(p, text, preis, kauf) {
     const st = this.h.stand;
@@ -475,11 +497,28 @@ export class Gestalten {
 
   zeigeText() {
     const st = this.h.stand, t = st.text, p = this.panelStart(T.gText);
+    // v1.1: nächste Stufe erst ansehen (Beispiel am Traktor), dann kaufen oder zurück
     const stufeKaufen = () => {
       if (t.stufe >= TEXT_PREISE.length) return;
       const s = t.stufe + 1, preis = TEXT_PREISE[s - 1];
       this.info(p, T.gTextStufeInfo[s - 1]);
-      this.kaufKnopf(p, T.gTextStufe(s, preis), preis, () => { t.stufe = s; zeichneText(this.h.traktor.textLeinwand, t); this.zeigeText(); });
+      if (this.probeText !== s) {
+        this.knopf(p, T.probeStufeAnsehen(s), 'gross', () => {
+          this.probeTitel = T.gText; this.probeText = s;
+          if (this.seite === 'oben') this.zeigeSeite('links');   // Text steht seitlich an der Haube
+          zeichneText(this.h.traktor.textLeinwand, {
+            ...t, stufe: s, inhalt: t.inhalt || T.gTextBeispiel,
+            farbe: s === 2 ? 3 : t.farbe, schrift: s === 3 ? Math.min(2, TEXT.schriften.length - 1) : t.schrift,
+            umriss: s === 4 ? true : t.umriss, schatten: s === 4 ? true : t.schatten
+          });
+          this.zeigeText();
+        });
+        return;
+      }
+      this.info(p, T.probeTextInfo);
+      const z = document.createElement('div'); z.className = 'zeile'; p.appendChild(z);
+      this.probeKaufKnopf(z, preis, () => { t.stufe = s; zeichneText(this.h.traktor.textLeinwand, t); this.h.sichern(); this.zeigeText(); });
+      this.knopf(z, T.probeDochNicht, 'zweit', () => { this.probeWeg(); this.zeigeText(); });
     };
     if (t.stufe < 1) {
       this.info(p, T.gTextInfo);
@@ -529,23 +568,24 @@ export class Gestalten {
     const st = this.h.stand, p = this.panelStart(T.gAuspuff);
     const liste = document.createElement('div'); liste.className = 'gListe'; p.appendChild(liste);
     for (const [k, a] of Object.entries(AUSPUFF)) {
-      const hat = st.auspuffe.includes(k), gew = st.auspuff === k;
-      const z = document.createElement('div'); z.className = 'ware' + (gew ? ' gewaehlt' : '');
+      const hat = st.auspuffe.includes(k), gew = st.auspuff === k, probe = this.probeAuspuff === k;
+      const z = document.createElement('div'); z.className = 'ware' + (gew && !this.probeAuspuff ? ' gewaehlt' : '') + (probe ? ' probe' : '');
       const n = document.createElement('div'); n.className = 'name'; n.textContent = a.name;
       const pr = document.createElement('div'); pr.className = 'preis'; pr.textContent = hat ? T.gekauft : T.preis(a.preis);
       z.append(n, pr);
-      let text, frei;
-      if (hat) { text = gew ? T.gewaehlt : T.waehlen; frei = !gew; }
-      else { frei = st.muenzen >= a.preis; text = frei ? T.kaufen : T.zuWenigKurz; }
-      const b = this.knopf(z, text, '', () => {
-        if (!hat) { if (!this.h.kaufe(a.preis, true)) return; st.auspuffe.push(k); this.h.melde(T.gekauftMeldung); }
-        st.auspuff = k;
-        this.h.auspuff(k);
-        this.zeigeAuspuff();
-      });
-      b.disabled = !frei;
+      if (hat) {
+        const b = this.knopf(z, gew ? T.gewaehlt : T.waehlen, '', () => { this.probeWeg(); st.auspuff = k; this.h.auspuff(k); this.zeigeAuspuff(); });
+        b.disabled = gew;
+      } else if (!probe) {
+        // v1.1: erst ansehen – Auspuff probehalber am Traktor
+        this.knopf(z, T.ansehen, '', () => { this.probeTitel = T.gAuspuff; this.probeAuspuff = k; this.h.auspuff(k); this.zeigeAuspuff(); });
+      } else {
+        this.probeKaufKnopf(z, a.preis, () => { st.auspuffe.push(k); st.auspuff = k; this.h.auspuff(k); this.h.sichern(); this.zeigeAuspuff(); });
+        this.knopf(z, T.probeDochNicht, 'zweit', () => { this.probeWeg(); this.zeigeAuspuff(); });
+      }
       liste.appendChild(z);
     }
+    if (this.probeAuspuff) this.info(p, T.probeAuspuffInfo);
     this.panelZu(p);
   }
 }
