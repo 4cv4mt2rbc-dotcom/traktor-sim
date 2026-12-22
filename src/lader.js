@@ -2,15 +2,18 @@
 // PLAN Abschnitt 3: Hebelstellung = Geschwindigkeit der Bewegung; Werkzeug bleibt durch Parallelführung waagrecht
 import * as THREE from 'three';
 import { box } from './form.js';
+import { TRAKTOREN } from './traktor.js';
+import { zusammenfassen } from './zusammenfassen.js';
 
-const DREH = { y: 1.9, z: -1.45 };          // Drehpunkt der Schwinge am Traktor (Ursprung: Boden unter Hinterachse)
-const ARM = 2.8;                            // Länge Drehpunkt -> Werkzeug-Gelenk (Gelenk unten bei z ≈ -4,1)
-const WINKEL_UNTEN = -0.346, WINKEL_OBEN = 0.82;    // ca. -19,8° (Gabel auf Ballenhöhe) bis +47°
+// Höhe des Werkzeug-Gelenks über Boden: bei jeder Traktorgrösse gleich (Gabel unten auf Ballenhöhe), damit alle Aufgaben gleich gehen
+const GELENK_UNTEN = 0.95, GELENK_OBEN = 3.95;
 const KIPP = 0.65;                          // Kippwinkel bei Vollausschlag (ca. 37°)
+// v2.0 lange Gabel (Nutzerwunsch 22.12.2026): Gross- und Monstertraktor tragen zwei Ballen hintereinander
+const ZINKE = 1.25, ZINKE_LANG = 2.8, VORN = -2.34;
 const HUB_TEMPO = 0.32, KIPP_TEMPO = 0.9;   // Anteil je Sekunde bei Vollausschlag
 
 export class Lader {
-  constructor(traktorGruppe, lackMat) {
+  constructor(traktorGruppe, lackMat, rumpf) {
     this.hub = 0;          // 0 unten .. 1 oben
     this.kipp = 0;         // -1 angekippt (Spitzen hoch) .. 1 ausgekippt (Spitzen runter)
     this.werkzeug = 'gabel';
@@ -22,27 +25,33 @@ export class Lader {
     const gelb = new THREE.MeshStandardMaterial({ color: 0xe8b520, roughness: 0.6, metalness: 0.2 });
 
     // Konsolen am Rahmen
-    for (const s of [-1, 1]) traktorGruppe.add(box(0.1, 0.7, 0.35, grau, s * 0.6, 1.5, DREH.z));
+    for (const s of [-1, 1]) rumpf.add(box(0.1, 0.7, 0.35, grau, s * 0.6, 1.5, -1.45));
 
     // Schwinge: zwei Arme mit Querrohr, dreht um x
     this.schwinge = new THREE.Group();
-    this.schwinge.position.set(0, DREH.y, DREH.z);
-    for (const s of [-1, 1]) {
-      const arm = box(0.14, 0.2, ARM, lackMat, s * 0.66, 0, -ARM / 2);
-      this.schwinge.add(arm);
-      // Hydraulikzylinder angedeutet
-      const zyl = box(0.07, 0.07, 1.4, stahl, s * 0.66, -0.22, -0.85);
-      zyl.rotation.x = 0.12;
-      this.schwinge.add(zyl);
-    }
-    this.schwinge.add(box(1.46, 0.14, 0.14, lackMat, 0, 0, -ARM + 0.6));
-    this.rohrZ = -ARM + 0.6;   // Querrohr (Markenschild, v0.4)
+    this.teile = new THREE.Group();   // Einzelteile (nicht in der Szene); setzeMasse fasst sie zu wenigen Netzen zusammen
+    this.netze = [];
+    // je Seite: zwei Armstücke (mit Knick bei grossen Vorderrädern) und angedeuteter Zylinder; Masse in setzeMasse
+    this.arme = [-1, 1].map(s => {
+      const teile = { s, hinten: box(0.14, 0.2, 1, lackMat, 0, 0, 0), vorne: box(0.14, 0.2, 1, lackMat, 0, 0, 0), zyl: box(0.07, 0.07, 1.4, stahl, 0, 0, 0) };
+      this.teile.add(teile.hinten, teile.vorne, teile.zyl);
+      return teile;
+    });
+    // v2.0 grössere Traktoren (Nutzerwunsch 22.12.2026): Knieplatten, dicke Bolzen und zweiter Zylinder, Stärke in setzeMasse
+    this.bullig = [-1, 1].map(s => {
+      const bolzen = [0, 1, 2].map(() => { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.3, 18), stahl); c.rotation.z = Math.PI / 2; c.castShadow = true; return c; });
+      const t = { s, knie: box(0.1, 0.46, 0.62, grau, 0, 0, 0), fuss: box(0.12, 0.42, 0.5, grau, 0, 0, 0), zyl: box(0.09, 0.09, 1, stahl, 0, 0, 0), bolzen };
+      return t;
+    });
+    this.rohr = box(1.46, 0.14, 0.14, lackMat, 0, 0, 0);
+    this.teile.add(this.rohr);
     traktorGruppe.add(this.schwinge);
 
     // Werkzeug-Gelenk am Ende der Schwinge
     this.gelenk = new THREE.Group();
-    this.gelenk.position.set(0, 0, -ARM);
     this.schwinge.add(this.gelenk);
+    this.traeger = box(1, 0.18, 0.14, grau, 0, 0.04, 0.04);   // verbindet die breiteren Arme mit dem Werkzeug
+    this.gelenk.add(this.traeger);
 
     // Ballengabel: Rahmen, drei Zinken; Spitzen-Mitte als Messpunkt
     this.gabel = new THREE.Group();
@@ -51,15 +60,19 @@ export class Lader {
     for (const s of [-1, 1]) this.gabel.add(box(0.08, 0.9, 0.08, grau, s * 0.7, 0.15, -0.05));
     const zinkeGeo = new THREE.CylinderGeometry(0.028, 0.045, 1.25, 8);
     zinkeGeo.rotateX(Math.PI / 2);
+    const zinken = new THREE.Group();   // eigenes Netz: wird für die lange Gabel gestreckt
     for (const x of [-0.42, 0, 0.42]) {
       const z = new THREE.Mesh(zinkeGeo, stahl);
       z.position.set(x, -0.25, -0.72);
       z.castShadow = true;
-      this.gabel.add(z);
+      zinken.add(z);
     }
     this.halter0 = new THREE.Object3D();          // hier hängt ein aufgenommener Ballen
     this.halter0.position.set(0, -0.08, -0.8);
     this.gabel.add(this.halter0);
+    this.halterVorn = new THREE.Object3D();       // zweiter Ballen (nur lange Gabel)
+    this.halterVorn.position.set(0, -0.08, VORN);
+    this.gabel.add(this.halterVorn);
 
     // Schaufel: Boden, Rückwand, Seitenwände, Schneide
     this.schaufel = new THREE.Group();
@@ -97,6 +110,15 @@ export class Lader {
     }
     this.holzgreifer.visible = false;
 
+    // feste Teile je Werkzeug zusammenfassen (Sand bleibt einzeln)
+    for (const w of [this.gabel, this.schaufel, this.palettengabel, this.holzgreifer]) {
+      const fest = new THREE.Group();
+      fest.add(...w.children.filter(c => c.isMesh && c !== this.sand));
+      zusammenfassen(w, [fest], true);
+    }
+    this.zinken = new THREE.Group();
+    zusammenfassen(this.zinken, [zinken], true);
+    this.gabel.add(this.zinken);
     this.gelenk.add(this.gabel, this.schaufel, this.palettengabel, this.holzgreifer);
     // Messpunkte je Werkzeug (Griffhöhe): Gabel auf Ballenmitte, Palettengabel tief, Greifer auf Stammhöhe
     const mess = (y, z) => { const o = new THREE.Object3D(); o.position.set(0, y, z); this.gelenk.add(o); return o; };
@@ -104,17 +126,66 @@ export class Lader {
     // Halter je Werkzeug (aufgenommene Ladung)
     const halterAn = (g, y, z) => { const o = new THREE.Object3D(); o.position.set(0, y, z); g.add(o); return o; };
     this.halterJe = { gabel: this.halter0, palettengabel: halterAn(this.palettengabel, -0.88, -0.8), holzgreifer: halterAn(this.holzgreifer, -0.68, -0.6), schaufel: halterAn(this.schaufel, -0.3, -0.6) };
+    this.setzeMasse(TRAKTOREN.hof.masse);
+  }
+
+  // v2.0: Drehpunkt und Armlänge je Traktorgrösse; die Winkel ergeben sich aus der festen Gelenkhöhe
+  setzeMasse(masse) {
+    const m = masse.lader, runter = GELENK_UNTEN - m.y, vor = m.vorne + m.z;
+    const arm = Math.hypot(runter, vor);
+    this.unten = Math.atan2(runter, vor);
+    this.oben = Math.asin(Math.min(0.95, (GELENK_OBEN - m.y) / arm));
+    this.schwinge.position.set(0, m.y, m.z);
+    this.gelenk.position.set(0, 0, -arm);
+    const kz = arm * 0.62, k = m.kraft;
+    const stueck = (t, s, y0, z0, y1, z1) => {
+      const dy = y1 - y0, dz = z1 - z0;
+      t.position.set(s * m.x, (y0 + y1) / 2, -(z0 + z1) / 2);
+      t.rotation.x = Math.atan2(dy, dz);
+      t.scale.set(1 + 1.05 * k, 1 + 1.25 * k, Math.hypot(dy, dz) + (m.knie ? 0.1 : 0));
+    };
+    for (const a of this.arme) {
+      stueck(a.hinten, a.s, 0, 0, m.knie, kz);
+      stueck(a.vorne, a.s, m.knie, kz, 0, arm);
+      a.zyl.position.set(a.s * m.x, -0.22 - 0.1 * k + m.knie * 0.45, -0.3 * arm);
+      a.zyl.rotation.x = 0.12 + Math.atan2(m.knie, kz);
+      a.zyl.scale.set(1 + 0.7 * k, 1 + 0.7 * k, 1);
+    }
+    const wv = Math.atan2(-m.knie, arm - kz);   // Neigung des vorderen Armstücks
+    for (const b of this.bullig) {
+      for (const o of [b.knie, b.fuss, b.zyl, ...b.bolzen]) if (k > 0) this.teile.add(o); else this.teile.remove(o);
+      const x = b.s * m.x, dick = 0.6 + 0.65 * k, ab = b.s * 0.07 * (1 + 1.05 * k);   // Platten aussen auf den Armen
+      b.knie.position.set(x + ab, m.knie - 0.04, -kz); b.knie.scale.set(1, dick, dick); b.knie.rotation.x = (Math.atan2(m.knie, kz) + wv) / 2;
+      b.fuss.position.set(x + ab, 0, -arm + 0.14); b.fuss.scale.set(1, dick, dick); b.fuss.rotation.x = wv;
+      // zweiter Zylinder oben auf dem vorderen Armstück, zum Werkzeug
+      b.zyl.position.set(x, m.knie * 0.5 + 0.16 + 0.17 * k, -(kz + arm) / 2 + 0.1); b.zyl.rotation.x = wv; b.zyl.scale.set(dick, dick, (arm - kz) * 0.85);
+      [[0, 0], [m.knie, kz], [0, arm]].forEach(([y, z], i) => { b.bolzen[i].position.set(x, y, -z); b.bolzen[i].scale.set(dick, 1 + 0.75 * k, dick); });
+    }
+    this.traeger.visible = k > 0;
+    this.lang = k >= 0.7;
+    // strecken um das hintere Ende der Zinken (z = -0,095)
+    const st = this.lang ? ZINKE_LANG / ZINKE : 1;
+    this.zinken.scale.z = st; this.zinken.position.z = -0.095 * (1 - st);
+    this.messpunkte.gabel.position.z = this.lang ? VORN + 0.05 : -0.75;
+    this.traeger.scale.x = 2 * m.x + 0.1;
+    this.rohr.scale.set((2 * m.x + 0.14) / 1.46, 1 + 0.7 * k, 1 + 0.7 * k);
+    this.rohr.position.set(0, 0, -arm + 0.6);
+    for (const n of this.netze) { this.schwinge.remove(n); n.geometry.dispose(); }
+    this.netze = zusammenfassen(this.schwinge, [this.teile], true);
+    if (this.schild) this.schild.position.z = -arm + 0.6;
     this.stellen();
   }
 
   get spitze() { return this.messpunkte[this.werkzeug]; }
+  // so viele Stücke passen auf das Werkzeug
+  get plaetze() { return this.lang && this.werkzeug === 'gabel' ? 2 : 1; }
   get halter() { return this.halterJe[this.werkzeug]; }
   get modelle() { return { gabel: this.gabel, schaufel: this.schaufel, palettengabel: this.palettengabel, holzgreifer: this.holzgreifer }; }
 
   stellen() {
-    const arm = WINKEL_UNTEN + (WINKEL_OBEN - WINKEL_UNTEN) * this.hub;
+    const arm = this.unten + (this.oben - this.unten) * this.hub;
     this.schwinge.rotation.x = arm;
-    this.gelenk.rotation.x = -arm - this.kipp * KIPP;   // Parallelführung + Kippwinkel
+    this.gelenk.rotation.x = -arm - this.kipp * KIPP * (this.lang && this.werkzeug === 'gabel' ? 0.6 : 1);   // Parallelführung + Kippwinkel
   }
 
   // hebelHub/hebelKipp: -1..1 (Hebel in Mittelstellung = 0)

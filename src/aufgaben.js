@@ -6,7 +6,7 @@ import { BALLEN_PLAETZE, SCHEUNE_LAGER, ZIEL, ORTE, imBereich, hoehe } from './w
 import { Stueckgut, imLager, ballenMesh } from './auftrag.js';
 import { SAND_MAX } from './anhaenger.js';
 import { Kuh } from './tiere.js';
-import { GERAETE, miete, mietKosten, punkteAufgabe, wertung, PUNKTE } from './wirtschaft.js';
+import { GERAETE, miete, mietKosten, punkteAufgabe, wertung, PUNKTE, BALLEN, ballenBonus } from './wirtschaft.js';
 
 // richt: Richtzeit (min) für ein geübtes Kind mit 40 km/h; lohn: etwa 9 Münzen je Richtminute
 // werkzeug/anhaenger: werden beim Start angebaut; geraete: müssen gekauft oder geliehen sein
@@ -48,7 +48,6 @@ class StueckAufgabe extends Aufgabe {
   stop() {
     const anh = this.c.anhaenger;
     for (const p of anh.plaetze) if (p.ballen && this.sg.ballen.includes(p.ballen)) p.ballen = null;
-    if (this.sg.gehalten) this.sg.gehalten = null;
     this.sg.reset();
     this.sg.zeige(false);
   }
@@ -59,17 +58,19 @@ class StueckAufgabe extends Aufgabe {
     if (c.gekippt && c.anhaenger.art === 'kipper') this.sg.ablade(c.anhaenger);
     for (const e of this.sg.schritt(dt, c.lader, c.spitze, c.anhaenger)) {
       if (e === 'aufgenommen') ev.push({ melde: T.aufgenommen });
+      else if (e === 'zwei') ev.push({ melde: T.zweiBallen });
       else if (e === 'abgesetzt') ev.push({ melde: T.abgesetzt });
       else if (e === 'aufgeladen') ev.push({ melde: T.aufgeladen });
       else if (e === 'verloren') ev.push({ melde: T.verloren, schlecht: true });
       else if (e === 'eingelagert') ev.push({ melde: T.abgeliefert(this.sg.eingelagert, this.sg.anzahl), ton: 'muenze', erfolg: this.sg.art === 'ballen' ? 'ersterBallen' : null });
-      else if (e === 'fahrtBonus') ev.push({ melde: T.fahrtBonus, erfolg: this.sg.art === 'ballen' ? 'sechsInEiner' : null });
+      else if (e === 'zusammen' && this.sg.art === 'ballen') ev.push({ melde: T.ballenZusammen(this.sg.eingelagert, this.sg.anzahl) });
+      else if (e === 'fahrtBonus' && this.sg.art === 'ballen') ev.push({ melde: T.fahrtBonus, erfolg: 'sechsInEiner' });
       else if (e === 'fertig') this.fertig = true;
     }
     return ev;
   }
   text() { return T.abgeliefert(this.sg.eingelagert, this.sg.anzahl); }
-  ziel() { return this.sg.ziel(this.c.fz.x, this.c.fz.z, this.c.anhaenger); }
+  ziel() { return this.sg.ziel(this.c.fz.x, this.c.fz.z, this.c.anhaenger, this.c.lader.plaetze); }
   // Abladen vom Anhänger am Ziel (Wagen/Langholz zur Seite, Kipper kippt)
   aktion() {
     const a = this.c.anhaenger;
@@ -89,15 +90,22 @@ class StueckAufgabe extends Aufgabe {
 }
 
 class BallenAufgabe extends StueckAufgabe {
-  extra() { return this.sg.fahrtBonus ? 20 : 0; }
+  // v2.0 Ballen-Bonus: gemeinsam gefahrene Ballen und jeder neue Lösungsweg (einmal je Profil), Münzen und Punkte
+  extra() {
+    const b = ballenBonus(this.sg);
+    this.neueWege = b.wege.filter(w => !this.c.stand.aufgaben.wege[w]);
+    return b.fahrten + this.neueWege.length * BALLEN.weg;
+  }
 }
 
-// Hügelfahrt: 6 Ballen auf dem Wagen, Modus Manuell, bis zur Fahne
+// Hügelfahrt: 6 Ballen auf dem Wagen, Modus Manuell, vom Fuss des Hügels bis zur Fahne
+const HUEGEL_FUSS = { x: 160, z: 0 };
 class HuegelAufgabe extends Aufgabe {
   constructor(c) { super(c); this.ballen = Array.from({ length: 6 }, () => ballenMesh()); this.fallend = []; }
   start() {
     super.start();
     this.abgewuergt = 0; this.verloren = 0; this.warAbgewuergt = false;
+    this.unten = false;   // v2.0: gewertet wird erst ab dem Fuss des Hügels (die Aufgabe startet neu am Ort)
     const a = this.c.anhaenger;
     this.ballen.forEach((b, i) => {
       const p = a.plaetze[i];
@@ -105,6 +113,7 @@ class HuegelAufgabe extends Aufgabe {
       p.halter.add(b); b.position.set(0, 0, 0); b.rotation.set(0, 0, 0); b.visible = true;
       p.ballen = { huegel: true };
     });
+    this.modusVorher = this.c.getriebe.modus;
     this.c.getriebe.modus = 'M';
     this.c.getriebe.modusSperre = true;
   }
@@ -112,6 +121,7 @@ class HuegelAufgabe extends Aufgabe {
     for (const b of this.ballen) { b.parent && b.parent.remove(b); }
     for (const p of this.c.anhaenger.plaetze) if (p.ballen && p.ballen.huegel) p.ballen = null;
     this.c.getriebe.modusSperre = false;
+    if (this.modusVorher) this.c.getriebe.modus = this.modusVorher;   // v2.0 F3
   }
   schritt(dt, c) {
     const ev = [];
@@ -123,7 +133,10 @@ class HuegelAufgabe extends Aufgabe {
       if (f.m.position.y < boden) { f.m.position.y = boden; f.fertig = true; }
     }
     this.fallend = this.fallend.filter(f => !f.fertig);
-    if (Math.hypot(c.fz.x - ZIEL.x, c.fz.z - ZIEL.z) < 9) this.fertig = true;
+    const d = Math.hypot(c.fz.x - ZIEL.x, c.fz.z - ZIEL.z);
+    if (d > 65) this.unten = true;
+    // v2.0 F2: nur mit angekuppeltem Wagen
+    if (d < 9 && this.unten && c.anhaenger.art === 'wagen' && c.anhaenger.angekuppelt) this.fertig = true;
     return ev;
   }
   anstoss(tempo) {
@@ -139,8 +152,15 @@ class HuegelAufgabe extends Aufgabe {
     this.verloren++;
     return { melde: T.verloren, schlecht: true };
   }
-  text() { return T.huegelText(this.c.anhaenger.plaetze.filter(p => p.ballen && p.ballen.huegel).length); }
-  ziel() { return { x: ZIEL.x, z: ZIEL.z }; }
+  text() {
+    if (!this.unten) return T.huegelUnten;
+    return T.huegelText(this.c.anhaenger.plaetze.filter(p => p.ballen && p.ballen.huegel).length);
+  }
+  ziel() {
+    const h = this.c.anhaenger;
+    if (h.art && !h.angekuppelt) return h.auge();
+    return this.unten ? { x: ZIEL.x, z: ZIEL.z } : HUEGEL_FUSS;
+  }
   sorgfalt() { return sorg(SORGFALT_MAX - 10 * this.abgewuergt - 5 * this.anstoesse - 10 * this.verloren); }
 }
 
@@ -215,6 +235,7 @@ class SandAufgabe extends Aufgabe {
 }
 
 // Wasser: an der Wasserstelle füllen, vorsichtig zur Tränke, ablassen
+const WASSER_MIN = 0.4;
 class WasserAufgabe extends Aufgabe {
   start() { super.start(); this.c.anhaenger.wasser = 0; this.fuellt = false; this.schwapper = 0; this.schwappRuhe = 0; this.vAlt = 0; this.gefuellt = false; }
   schritt(dt, c) {
@@ -225,7 +246,7 @@ class WasserAufgabe extends Aufgabe {
       if (a.wasser >= 1 || !imStand(fz)) { this.fuellt = false; if (a.wasser >= 1) { this.gefuellt = true; ev.push({ melde: T.wasserVoll }); } }
     }
     // Schwappen bei scharfen Kurven oder starkem Bremsen/Beschleunigen
-    const quer = fz.v * fz.v * Math.abs(Math.tan(fz.lenk)) / 2.6;
+    const quer = fz.v * fz.v * Math.abs(Math.tan(fz.lenk)) / fz.masse.radstand;
     const laengs = Math.abs(fz.v - this.vAlt) / Math.max(dt, 1e-3);
     this.vAlt = fz.v;
     this.schwappRuhe = Math.max(0, this.schwappRuhe - dt);
@@ -244,14 +265,14 @@ class WasserAufgabe extends Aufgabe {
     if (bei(ORTE.wasserstelle) && a.wasser < 0.99) return { text: T.fuellen, klick: () => { this.fuellt = true; } };
     if (bei(ORTE.traenke) && a.wasser > 0) {
       return { text: T.ablassen, klick: () => {
-        if (a.wasser < 0.4) { this.c.melde(T.zuWenigWasser, true); return; }
+        if (a.wasser < WASSER_MIN) { this.c.melde(T.zuWenigWasser, true); return; }
         this.rest = a.wasser; a.wasser = 0; this.fertig = true;
       } };
     }
     return null;
   }
   text() { return T.wasserText(Math.round(this.c.anhaenger.wasser * 100)); }
-  ziel() { return this.c.anhaenger.wasser < 0.99 && !this.gefuellt ? mitte(ORTE.wasserstelle) : mitte(ORTE.traenke); }
+  ziel() { const w = this.c.anhaenger.wasser; return w < WASSER_MIN || (w < 0.99 && !this.gefuellt) ? mitte(ORTE.wasserstelle) : mitte(ORTE.traenke); }
   sorgfalt() { return sorg(SORGFALT_MAX * (this.rest || 0) - 5 * this.anstoesse); }
 }
 
@@ -265,16 +286,19 @@ class KuhAufgabe extends Aufgabe {
   }
   verteile() {
     const W = ORTE.weide;
-    this.kuehe.forEach((k, i) => { k.setze(W.x1 - 14 - (i % 2) * 8, W.gatter.z - 10 + i * 6, Math.random() * 6); k.mesh.visible = true; k.imStall = false; k.drin = false; });
+    this.kuehe.forEach((k, i) => { k.setze(W.x1 - 14 - (i % 2) * 8, W.gatter.z - 10 + i * 6, Math.random() * 6); k.mesh.visible = true;
+      k.imStall = false; k.drin = false; k.raus = false; k.zielPlatz = undefined; });   // v2.0 F1: alter Ablauf darf nicht nachwirken
   }
   start() {
     super.start();
     this.verteile();
     this.phase = 'laden';     // laden | fahren | ausladen
+    this.lauf = (this.lauf || 0) + 1;   // verzögerte Schritte eines abgebrochenen Laufs verfallen
+    this.laedt = false; this.hinweisGatter = false;
     this.ruppig = 0; this.ruhe = 0; this.vAlt = 0; this.gatterOffen = false;
   }
   stop() {
-    for (const k of this.kuehe) if (k.drin) { k.drin = false; }
+    this.lauf++; this.laedt = false; this.phase = '';
     this.verteile();
     this.c.anhaenger.rampeZiel = 0;
   }
@@ -288,12 +312,13 @@ class KuhAufgabe extends Aufgabe {
       if (amGatter && !c.gatter.offen && imStand(fz) && !this.hinweisGatter) { this.hinweisGatter = true; ev.push({ melde: T.gatterOeffnen }); }
       if (amGatter && c.gatter.offen && imStand(fz) && !this.laedt) {
         this.laedt = true; a.rampeZiel = 1;
+        const lauf = this.lauf;
         const [hx, hz] = a.hinten(), rEnde = { x: h.x + hx * 2.2, z: h.z + hz * 2.2 };
         this.kuehe.forEach((k, i) => {
           const [lx, lz] = KUH_PLAETZE[i];
           const p = a.punkt(lz); const [rx, rz] = a.rechts();
           const ziel = { x: p.x + rx * lx, z: p.z + rz * lx, y: hoehe(a.x, a.z) + 0.55 };
-          setTimeout(() => { if (this.laedt) k.laufe([{ x: G.x - 3, z: G.z }, { x: G.x + 1, z: G.z }, rEnde, { x: h.x, z: h.z, y: hoehe(h.x, h.z) + 0.55 }, ziel]); k.tempo = 2.2; k.zielPlatz = i; }, 1000 + i * 1200);
+          setTimeout(() => { if (!this.laedt || this.lauf !== lauf) return; k.laufe([{ x: G.x - 3, z: G.z }, { x: G.x + 1, z: G.z }, rEnde, { x: h.x, z: h.z, y: hoehe(h.x, h.z) + 0.55 }, ziel]); k.tempo = 2.2; k.zielPlatz = i; }, 1000 + i * 1200);
         });
       }
       if (this.laedt) {
@@ -315,7 +340,7 @@ class KuhAufgabe extends Aufgabe {
       }
     } else if (this.phase === 'fahren') {
       // ruppiges Fahren: starkes Bremsen/Beschleunigen oder scharfe Kurven
-      const quer = fz.v * fz.v * Math.abs(Math.tan(fz.lenk)) / 2.6, laengs = Math.abs(fz.v - this.vAlt) / Math.max(dt, 1e-3);
+      const quer = fz.v * fz.v * Math.abs(Math.tan(fz.lenk)) / fz.masse.radstand, laengs = Math.abs(fz.v - this.vAlt) / Math.max(dt, 1e-3);
       this.vAlt = fz.v;
       this.ruhe = Math.max(0, this.ruhe - dt);
       if ((quer > 2.2 || laengs > 2.4) && this.ruhe === 0) { this.ruppig++; this.ruhe = 2; this.c.ton.muh(); ev.push({ melde: T.kueheRuppig, schlecht: true }); }
@@ -323,9 +348,9 @@ class KuhAufgabe extends Aufgabe {
       if (Math.hypot(h.x - S.x, h.z - S.z) < 4.5 && imStand(fz)) {
         this.phase = 'ausladen'; a.rampeZiel = 1;
         this.gatterOffen = c.gatter.offen;
-        const [hx, hz] = a.hinten();
+        const [hx, hz] = a.hinten(), lauf = this.lauf;
         this.kuehe.forEach((k, i) => setTimeout(() => {
-          if (this.phase !== 'ausladen') return;
+          if (this.phase !== 'ausladen' || this.lauf !== lauf) return;
           const w = new THREE.Vector3(); k.mesh.getWorldPosition(w);
           c.szene.add(k.mesh); k.mesh.position.copy(w);
           k.laufe([{ x: h.x, z: h.z, y: w.y }, { x: h.x + hx * 2.4, z: h.z + hz * 2.4 }, { x: S.x, z: S.z }, { x: S.x - 6, z: S.z }]);
@@ -516,25 +541,31 @@ export class Aufgaben {
     // Zeitfahren: Münzen nur für eine neue Bestzeit (PLAN 16.12.2026 „v1.0 Aufgaben“)
     const ohneLohn = id === 'zeitfahren' && !a.neueBest;
     const lohn = ohneLohn ? 0 : d.lohn;
+    // v2.0 Ertrag: +2 % je Tuning-Stufe, +15 % je Traktorgrösse, addiert; nur auf Lohn und Punkte der Aufgabe
+    const ertrag = this.c.ertrag(), zuschlag = Math.round(lohn * ertrag);
     const sorgfalt = ohneLohn ? 0 : a.sorgfalt(), extra = a.extra();
-    const erst = vorher === 0 ? d.erst : 0;
+    const neu = !A.erst[id];   // Erstbonus: einmal je Aufgabe seit v2.0
+    const erst = neu ? d.erst : 0;
     const abw = !ohneLohn && A.zuletzt && A.zuletzt !== id ? Math.round((lohn + sorgfalt) * 0.2) : 0;
     const m = this.leihe ? mietKosten(this.leihe.m, this.zeit) : null;
-    const brutto = lohn + sorgfalt + extra + erst + abw;
+    const brutto = lohn + zuschlag + sorgfalt + extra + erst + abw;
     const gewinn = Math.max(0, brutto - (m ? m.kosten : 0));
-    // Punkte: Richtzeit mit dem eigenen Höchsttempo (Tuning bringt keine Punkte)
+    // Punkte: Richtzeit mit dem eigenen Höchsttempo
     const richt = a.richtzeit ? a.richtzeit() : d.richt * 60 * (0.5 + 0.5 / fz.tempoFaktor);
     const t = a.zeit ? a.zeit() : this.zeit;
     const zf = t / richt;
     const wdh = A.letzte.filter(x => x === id).length;
-    let punkte = punkteAufgabe({ richtMin: d.richt, zeitfaktor: zf, anstoesse: a.anstoesse, neu: vorher === 0, wiederholungen: wdh });
+    let punkte = punkteAufgabe({ richtMin: d.richt, zeitfaktor: zf, anstoesse: a.anstoesse, neu, wiederholungen: wdh, ertrag });
     if (this.leihe) punkte += PUNKTE.leihen;
+    const neueWege = a.neueWege || [];
+    if (id === 'ballen') { punkte += extra; for (const w of neueWege) A.wege[w] = true; }
     st.muenzen += gewinn;            // Punkte gibt main dazu (Rang-Meldung)
     A.erledigt[id] = vorher + 1;
+    A.erst[id] = true;
     A.letzte = [...A.letzte, id].slice(-5);
     A.zuletzt = id;
     st.auftraege++;
-    return { id, lohn, sorgfalt, extra, erst, abw, miete: m ? m.kosten : 0, verlaengert: m ? m.verlaengert : 0, gewinn, punkte, t, wertung: wertung(zf).stufe,
+    return { id, lohn, zuschlag, ertrag, neueWege, sorgfalt, extra, erst, abw, miete: m ? m.kosten : 0, verlaengert: m ? m.verlaengert : 0, gewinn, punkte, t, wertung: wertung(zf).stufe,
       ohneAnstoss: a.anstoesse === 0, neueBest: !!a.neueBest, ohneLohn };
   }
   // Leih-Uhr für die Anzeige: Restzeit (s) im Grundblock, danach Verlängerungen

@@ -74,7 +74,7 @@ export class Steuerung {
 
     // Tastatur (Desktop-Test): Pfeile/WASD, Leertaste Bremse, Q/E Gang, M Modus, H Hupe, R/F/T/G Lader
     window.addEventListener('keydown', e => {
-      if (e.repeat) return;
+      if (e.repeat || !aktionen.tastenAn()) return;   // v2.0 F8: nur beim Fahren, nicht in Menüs
       this.tasten[e.key.toLowerCase()] = true;
       const k = e.key.toLowerCase();
       if (k === 'e') aktionen.hoch(); if (k === 'q') aktionen.runter();
@@ -84,6 +84,8 @@ export class Steuerung {
       this.tasten[e.key.toLowerCase()] = false;
       if (e.key.toLowerCase() === 'h') aktionen.hupe(false);
     });
+    // v2.0 F8: Fensterwechsel verschluckt das Loslassen, darum alles loslassen
+    window.addEventListener('blur', () => { this.loslassen(); aktionen.hupe(false); });
   }
 
 
@@ -141,6 +143,7 @@ export class Steuerung {
 
   loslassen() {
     this.gasZiel = 0; this.bremse = 0; this.radAktiv = null; this.blickAktiv = null;
+    this.tasten = {};
     (this.pedale || []).forEach(p => p.leeren());
     (this.hebelLeeren || []).forEach(f => f());
   }

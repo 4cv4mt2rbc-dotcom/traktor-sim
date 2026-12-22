@@ -94,16 +94,20 @@ export class Stueckgut {
       b.fallV = 0; b.vx = 0; b.vz = 0;
       b.fahrt = 0;
     }
-    this.gehalten = null;
+    this.traegt = [];        // Stücke auf dem Werkzeug (lange Gabel: bis 2, das erste hinten)
+    this.kippSperre = false; // nach dem Loslassen zuerst zurückkippen
     this.sperrPunkt = null;
     this.eingelagert = 0;
     this.verloren = 0;
     this.fertig = false;
     this.fahrtBonus = false;
     this.fahrtNr = 0;
-    this.fahrten = {};
+    this.fahrten = {};       // Fahrt -> abgelieferte Stücke
+    this.fahrtArt = {};      // Fahrt -> Anhänger
+    this.einzeln = 0;        // direkt mit dem Werkzeug abgeliefert
   }
 
+  get gehalten() { return this.traegt[0] || null; }
   get anzahl() { return this.ballen.length; }
 
   weltPos(b) {
@@ -119,7 +123,7 @@ export class Stueckgut {
     // Aufnehmen (vom Boden oder vom Anhänger): Werkzeug etwa waagrecht, Messpunkt im Stück
     // Nach dem Loslassen erst wieder aufnehmen, wenn das Werkzeug 1,6 m weg ist
     if (this.sperrPunkt && Math.hypot(spitze.x - this.sperrPunkt.x, spitze.z - this.sperrPunkt.z) > 1.6) this.sperrPunkt = null;
-    if (!this.gehalten && !this.sperrPunkt && lader.werkzeug === this.d.werkzeug && lader.wechsel === 0 && Math.abs(lader.kipp) < 0.5) {
+    if (this.traegt.length < lader.plaetze && !this.sperrPunkt && lader.werkzeug === this.d.werkzeug && lader.wechsel === 0 && Math.abs(lader.kipp) < 0.5) {
       for (const b of this.ballen) {
         if (b.zustand !== 'feld' && b.zustand !== 'anhaenger') continue;
         const p = this.weltPos(b);
@@ -127,19 +131,25 @@ export class Stueckgut {
         if (b.sperre) { if (d > 1.6) b.sperre = false; continue; }
         if (d < (this.d.quer ? 1.2 : 0.75) && Math.abs(spitze.y - p.y) < 0.45) {
           this.nimm(b, lader);
-          ereignisse.push('aufgenommen');
+          ereignisse.push(this.traegt.length > 1 ? 'zwei' : 'aufgenommen');
           break;
         }
       }
     }
     // Loslassen: Werkzeug deutlich nach vorn gekippt -> auf den Anhänger, abgesetzt (unten) oder verloren (oben)
-    if (this.gehalten && lader.kipp > 0.6) {
-      const b = this.gehalten;
+    if (lader.kipp < 0.5) this.kippSperre = false;
+    if (this.gehalten && lader.kipp > 0.6 && !this.kippSperre) {
       this.sperrPunkt = { x: spitze.x, z: spitze.z };
-      const platz = passt && passt.freierPlatz(b.mesh.getWorldPosition(tmp));
-      if (platz) { this.aufladen(b, platz); ereignisse.push('aufgeladen'); }
+      this.kippSperre = true;
+      // Ist eines über dem Anhänger, kommen alle dorthin; was keinen Platz mehr hat, bleibt auf der Gabel
+      const ort = b => b.mesh.getWorldPosition(new THREE.Vector3()), ueber = passt && this.traegt.some(b => passt.freierPlatz(ort(b)));
+      let geladen = 0;
+      for (const b of ueber ? [...this.traegt].reverse() : []) { const pl = passt.freierPlatz(ort(b), 5); if (pl) { this.aufladen(b, pl); geladen++; } }
+      if (geladen) ereignisse.push('aufgeladen');
       else ereignisse.push(this.loslassen(lader.hub < 0.25 ? 'abgesetzt' : 'verloren'));
     }
+    // Der erste Ballen rutscht auf der langen Gabel nach hinten
+    if (this.gehalten && this.gehalten.mesh.position.z < 0) this.gehalten.mesh.position.z = Math.min(0, this.gehalten.mesh.position.z + dt * 3);
 
     // Fallende Stücke (auch beim Abladen vom Anhänger, dann mit Schwung zur Seite oder nach hinten)
     for (const b of this.ballen) {
@@ -163,8 +173,9 @@ export class Stueckgut {
           ereignisse.push('eingelagert');
           if (b.fahrt) {
             this.fahrten[b.fahrt] = (this.fahrten[b.fahrt] || 0) + 1;
+            if (this.fahrten[b.fahrt] > 1) ereignisse.push('zusammen');
             if (this.fahrten[b.fahrt] === this.anzahl) { this.fahrtBonus = true; ereignisse.push('fahrtBonus'); }
-          }
+          } else this.einzeln++;
           if (this.eingelagert === this.anzahl && !this.fertig) { this.fertig = true; ereignisse.push('fertig'); }
         } else b.zustand = 'feld';
         b.fahrt = 0;
@@ -177,10 +188,12 @@ export class Stueckgut {
     if (b.platz) { b.platz.ballen = null; b.platz = null; }
     b.zustand = 'gehalten';
     b.hind.aus = true;
-    lader.halter.add(b.mesh);
-    b.mesh.position.set(0, 0, 0);
+    const zweiter = this.traegt.length > 0;
+    (zweiter ? lader.halterVorn : lader.halter).add(b.mesh);
+    b.mesh.position.set(0, 0, !zweiter && lader.plaetze > 1 ? lader.halterVorn.position.z - lader.halter.position.z : 0);
+    if (zweiter) this.gehalten.mesh.position.z = 0;
     b.mesh.rotation.set(0, this.d.quer ? Math.PI / 2 : 0, 0);   // Stamm quer vor dem Traktor
-    this.gehalten = b;
+    this.traegt.push(b);
   }
 
   aufladen(b, platz) {
@@ -191,7 +204,7 @@ export class Stueckgut {
     b.platz = platz;
     platz.ballen = b;
     b.sperre = true;
-    this.gehalten = null;
+    this.traegt = this.traegt.filter(t => t !== b);
   }
 
   // Stück aus der Gruppe lösen und frei fallen lassen (Weltlage bleibt erhalten)
@@ -210,17 +223,16 @@ export class Stueckgut {
 
   // art: 'abgesetzt' (unten, sanft) oder 'verloren' (von oben gefallen / beim Anstossen)
   loslassen(art) {
-    const b = this.gehalten;
-    if (!b) return null;
-    this.freigeben(b);
-    this.gehalten = null;
-    if (art === 'verloren') this.verloren++;
+    if (!this.gehalten) return null;
+    for (const b of this.traegt) { this.freigeben(b); if (art === 'verloren') this.verloren++; }
+    this.traegt = [];
     return art;
   }
 
   // Abladen vom Anhänger: Wagen/Langholz -> zur Seite, Kipper -> hinten heraus. Rückgabe: Anzahl
   ablade(anh) {
     this.fahrtNr++;
+    this.fahrtArt[this.fahrtNr] = anh.art;
     let n = 0;
     const [rx, rz] = anh.rechts(), [hx, hz] = anh.hinten();
     for (const pl of anh.plaetze) {
@@ -239,18 +251,19 @@ export class Stueckgut {
   }
 
   // Ziel für den Richtungspfeil
-  ziel(x, z, anh) {
+  ziel(x, z, anh, plaetze = 1) {
     if (this.fertig) return null;
     const ablage = this.zielPunkt;
     const passt = anh && anh.art && this.d.anhaenger.includes(anh.art);
     const abgestellt = passt && !anh.angekuppelt;
     const feld = this.ballen.filter(b => b.zustand === 'feld' && !this.zielBereich(b.mesh.position.x, b.mesh.position.z));
-    if (this.gehalten) {
+    const nochEiner = this.traegt.length < plaetze && feld.length > 0;   // lange Gabel: zuerst den zweiten Ballen holen
+    if (this.gehalten && !nochEiner) {
       if (abgestellt && anh.freiePlaetze > 0) return anh.mitte();
       return ablage;
     }
     const geladen = passt ? anh.plaetze.filter(p => p.ballen && this.ballen.includes(p.ballen)).length : 0;
-    if (passt && geladen > 0 && (anh.freiePlaetze === 0 || feld.length === 0)) return abgestellt ? anh.auge() : ablage;
+    if (passt && !this.gehalten && geladen > 0 && (anh.freiePlaetze === 0 || feld.length === 0)) return abgestellt ? anh.auge() : ablage;
     let best = null, bd = Infinity;
     for (const b of feld) {
       const d = Math.hypot(b.mesh.position.x - x, b.mesh.position.z - z);

@@ -1,41 +1,52 @@
-// v0.4 Traktor selbst gestalten (Werkstatt): Spray auf Haube oben und beiden Seiten, Text, Auspuffwahl
-// v1.0 Stufen (PLAN Entscheidungen 16.12.2026 „v1.0 Gestalten-Stufen“): Grundfarben Rot/Gelb/Blau (Weiss, Schwarz frei),
-// Mischpalette in 3 Stufen, Pinsel klein/gross und Schablonen, Text in 4 Stufen. Alte Spraydosen entfallen.
-// Alles bleibt im Gerät (nichts wird hochgeladen).
+// Lieblingstraktor selbst gestalten (v2.0, PLAN 22.12.2026 „v2.0 Lieblingstraktor selbst gestalten“, „v2.0 Preise Gestalten“):
+// malen auf Haube und Seiten, Emblem-Feld, Farben je Teil, Text, Auspuff wechseln. Umgestalten kostet nie etwas, nur Zusatzwerkzeug
+// einmalig wenig. Keine Marken, keine Vorlagen echter Hersteller. Alles bleibt im Gerät (nichts wird hochgeladen).
 import * as THREE from 'three';
 import { T } from './texte.js';
-import { PX_JE_M } from './traktor.js';
-import { GRUNDFARBEN_PREISE, MISCH_PREISE, PINSEL_PREISE, TEXT_PREISE } from './wirtschaft.js';
+import { ZUSATZ } from './wirtschaft.js';
+import { AUSPUFF } from './laden.js';
 
-export const GRUNDFARBEN = {
-  weiss: { name: 'Weiss', farbe: '#f4f4f2', frei: true },
-  schwarz: { name: 'Schwarz', farbe: '#1b1c1e', frei: true },
-  rot: { name: 'Rot', farbe: '#d92b2b' },
-  gelb: { name: 'Gelb', farbe: '#f4d21f' },
-  blau: { name: 'Blau', farbe: '#1f5fcf' }
+// Standardfarben (gratis)
+export const FARBEN = {
+  weiss: '#f4f4f2', schwarz: '#1b1c1e', grau: '#8d949b', rot: '#d92b2b', orange: '#ee7a1a', gelb: '#f4d21f', gruen: '#2f8a3f', blau: '#1f5fcf'
 };
 export const PALETTE_MAX = 8;
-export const PINSEL = [0.035, 0.07, 0.14];   // Radius in Metern: klein, mittel, gross
-const PINSEL_ID = ['klein', 'mittel', 'gross'];
-export const SCHABLONEN = ['stern', 'flamme', 'herz', 'streifen'];
+const STIFT = 0.012;                          // Radius in Metern
+const PINSEL = [0.035, 0.07, 0.14];           // klein, mittel, gross
+const PINSEL_ID = ['klein', '', 'gross'];     // Zusatz, der dafür nötig ist
+const SCHABLONEN = ['stern', 'flamme', 'herz', 'streifen'];
+export const EMBLEM_FORMEN = ['rund', 'schild', 'sechseck', 'raute'];
+export const TEILE = ['rumpf', 'dach', 'felgen', 'rahmen'];
+const ALTE_TEXTFARBEN = ['#f4f4f2', '#1b1c1e', '#f4d21f', '#d92b2b', '#1d3fa8', '#b8bec6'];
 export const TEXT = {
-  max: 12,
+  max: 16,
   schriften: [
-    { name: 'Fett', font: '700 40px Barlow, system-ui, sans-serif', breite: 1 },
-    { name: 'Schmal', font: '600 40px Barlow, system-ui, sans-serif', breite: 0.72 },
-    { name: 'System', font: '600 37px system-ui, -apple-system, sans-serif', breite: 1 }
+    { font: '700 {g}px Barlow, system-ui, sans-serif', breite: 1 },
+    { font: '600 {g}px Barlow, system-ui, sans-serif', breite: 0.72 },
+    { font: '600 {g}px system-ui, -apple-system, sans-serif', breite: 1 },
+    { font: '700 {g}px Barlow, system-ui, sans-serif', breite: 1.4 },
+    { font: '900 {g}px Impact, "Arial Black", sans-serif', breite: 1 },
+    { font: '700 {g}px Georgia, "Times New Roman", serif', breite: 1 },
+    { font: 'italic 700 {g}px "Snell Roundhand", "Segoe Script", "Brush Script MT", cursive', breite: 1 },
+    { font: '700 {g}px "Courier New", Menlo, monospace', breite: 1 }
   ],
-  farben: ['#f4f4f2', '#1b1c1e', '#f4d21f', '#d92b2b', '#1d3fa8', '#b8bec6']
-};
-export const AUSPUFF = {
-  standard: { name: 'Standard', preis: 0 },
-  chrom: { name: 'Chrom hoch', preis: 50 },
-  gebogen: { name: 'Gebogen mit Regenklappe', preis: 80 },
-  doppel: { name: 'Doppelrohr', preis: 120 }
+  groessen: [30, 42, 58]
 };
 const UNDO_MAX = 20;
-export const textFilter = s => String(s || '').replace(/[^A-Za-z0-9ÄÖÜäöüß]/g, '').slice(0, TEXT.max);
+export const textFilter = s => String(s || '').replace(/[^A-Za-z0-9ÄÖÜäöüß \-]/g, '').slice(0, TEXT.max);
 export const farbeOk = f => typeof f === 'string' && /^#[0-9a-f]{6}$/.test(f);
+
+// Text aus dem Spielstand prüfen; Stände aus v1.x (Stufen, Farbe als Nummer) werden übernommen
+export function pruefeText(t) {
+  const n = (v, max, d) => (Number.isInteger(v) && v >= 0 && v <= max ? v : d);
+  t = t && typeof t === 'object' ? t : {};
+  return {
+    inhalt: textFilter(t.inhalt), schrift: n(t.schrift, TEXT.schriften.length - 1, 0),
+    farbe: farbeOk(t.farbe) ? t.farbe : ALTE_TEXTFARBEN[n(t.farbe, 5, 0)],
+    umriss: t.umriss === true, schatten: t.schatten === true,
+    groesse: n(t.groesse, 2, 1), lage: n(t.lage, 2, 1), neigung: [-1, 0, 1].includes(t.neigung) ? t.neigung : 0
+  };
+}
 
 // Farben mischen wie Malfarben (gewichtetes geometrisches Mittel je Kanal): Gelb + Blau = Grün, Rot + Gelb = Orange
 const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
@@ -49,45 +60,69 @@ export function mische(a, b, t) {
 const ANSICHT = {
   oben: { pos: [0, 5.4, -6.4], ziel: [0, 1.5, -2.3] },
   links: { pos: [-8, 2.3, -1.4], ziel: [0, 1.5, -1.4] },
-  rechts: { pos: [8, 2.3, -1.4], ziel: [0, 1.5, -1.4] }
+  rechts: { pos: [8, 2.3, -1.4], ziel: [0, 1.5, -1.4] },
+  emblem: { pos: [0, 1.5, -5.4], ziel: [0, 1.28, -3.8] },
+  ganz: { pos: [-6.5, 3.2, -8.2], ziel: [0, 1.5, -1.6] }
 };
 
-// Text auf die Haube; Stufe 1 nur weiss und Fett, 2 Farben, 3 Schriften, 4 Umriss und Schatten
-export function zeichneText(l, text) {
-  const c = l.ctx;
+// Text auf beide Haubenseiten
+export function zeichneText(l, t) {
+  const c = l.ctx, inhalt = textFilter(t.inhalt).trim();
   c.clearRect(0, 0, l.W, l.H);
-  const inhalt = textFilter(text && text.inhalt);
-  const st = (text && text.stufe) || 0;
-  if (st >= 1 && inhalt) {
-    const s = TEXT.schriften[st >= 3 ? text.schrift : 0] || TEXT.schriften[0];
+  if (inhalt) {
+    const s = TEXT.schriften[t.schrift], rand = 10;
     c.save();
-    c.translate(l.W / 2, l.H / 2 + 2);
-    c.scale(s.breite, 1);
-    c.font = s.font;
-    c.textAlign = 'center'; c.textBaseline = 'middle';
-    // so breit wie möglich, aber nie über den Rand
-    const w = c.measureText(inhalt).width;
-    const max = (l.W - 24) / s.breite;
-    if (w > max) c.scale(max / w, max / w);
-    const farbe = TEXT.farben[st >= 2 ? text.farbe : 0] || TEXT.farben[0];
-    if (st >= 4 && text.schatten) { c.fillStyle = 'rgba(0,0,0,0.55)'; c.fillText(inhalt, 3, 3); }
-    c.lineWidth = st >= 4 && text.umriss ? 7 : 4;
-    c.strokeStyle = st >= 4 && text.umriss ? '#111' : 'rgba(0,0,0,0.35)';
-    c.lineJoin = 'round';
+    c.font = s.font.replace('{g}', TEXT.groessen[t.groesse]);
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+    // so gross wie gewählt, aber nie über den Rand
+    const w = c.measureText(inhalt).width * s.breite + Math.abs(t.neigung) * 16, f = Math.min(1, (l.W - 2 * rand) / w), b = w * f;
+    c.translate(t.lage === 0 ? rand + b / 2 : t.lage === 2 ? l.W - rand - b / 2 : l.W / 2, l.H / 2 + 2);
+    c.transform(1, 0, -t.neigung * 0.28, 1, 0, 0);
+    c.scale(s.breite * f, f);
+    if (t.schatten) { c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillText(inhalt, 4, 4); }
+    c.lineWidth = t.umriss ? 7 : 3;
+    c.strokeStyle = t.umriss ? (t.farbe === FARBEN.schwarz ? '#f4f4f2' : '#111') : 'rgba(0,0,0,0.35)';
     c.strokeText(inhalt, 0, 0);
-    c.fillStyle = farbe;
+    c.fillStyle = t.farbe;
     c.fillText(inhalt, 0, 0);
     c.restore();
   }
-  l.tex.needsUpdate = true;
+  l.fertig();
 }
 
 // Bild (PNG-Daten) in eine Fläche laden
 export function ladeBild(l, daten) {
   if (typeof daten !== 'string' || !daten.startsWith('data:image/png;base64,')) return;
   const img = new Image();
-  img.onload = () => { l.ctx.clearRect(0, 0, l.W, l.H); l.ctx.drawImage(img, 0, 0); l.tex.needsUpdate = true; };
+  img.onload = () => { l.ctx.clearRect(0, 0, l.W, l.H); l.ctx.drawImage(img, 0, 0); l.fertig(); };
   img.src = daten;
+}
+
+// Emblem: Gemaltes auf dem gewählten Grund in der gewählten Form (Umriss als Pfad um die Mitte, Grösse r)
+function emblemPfad(c, form, r) {
+  c.beginPath();
+  if (form === 'schild') { c.moveTo(-r * 0.82, -r * 0.9); c.lineTo(r * 0.82, -r * 0.9); c.lineTo(r * 0.82, r * 0.1); c.quadraticCurveTo(r * 0.72, r * 0.68, 0, r); c.quadraticCurveTo(-r * 0.72, r * 0.68, -r * 0.82, r * 0.1); }
+  else if (form === 'sechseck') for (let i = 0; i < 6; i++) c.lineTo(Math.cos(i * Math.PI / 3) * r, Math.sin(i * Math.PI / 3) * r);
+  else if (form === 'raute') { c.moveTo(0, -r); c.lineTo(r, 0); c.lineTo(0, r); c.lineTo(-r, 0); }
+  else c.arc(0, 0, r, 0, Math.PI * 2);
+  c.closePath();
+}
+export function emblemStellen(l, e) {
+  l.fertig = () => {
+    const c = l.anzeige.ctx, r = l.W / 2 - 6;
+    c.clearRect(0, 0, l.W, l.H);
+    c.save();
+    c.translate(l.W / 2, l.H / 2);
+    emblemPfad(c, e.form, r);
+    c.save(); c.clip();
+    if (e.grund) { c.fillStyle = e.grund; c.fillRect(-l.W / 2, -l.H / 2, l.W, l.H); }
+    c.drawImage(l.canvas, -l.W / 2, -l.H / 2);
+    c.restore();
+    if (e.grund) { c.strokeStyle = 'rgba(20,22,26,0.75)'; c.lineWidth = 7; c.stroke(); }
+    c.restore();
+    l.anzeige.tex.needsUpdate = true;
+  };
+  l.fertig();
 }
 
 // Schablonen-Form um (0,0) mit Grösse r
@@ -118,26 +153,66 @@ function form(c, art, r) {
   }
 }
 
+// Zusammenhängende Fläche gleicher Farbe füllen, begrenzt auf den Bereich [x, y, b, h]; weiche Kanten bleiben sauber
+function fuelle(c, px, py, [bx, by, bw, bh], farbe) {
+  const bild = c.getImageData(bx, by, bw, bh), d = bild.data, x0 = Math.floor(px - bx), y0 = Math.floor(py - by);
+  if (x0 < 0 || y0 < 0 || x0 >= bw || y0 >= bh) return;
+  const s = (y0 * bw + x0) * 4, ziel = [d[s], d[s + 1], d[s + 2], d[s + 3]], f = rgb(farbe), maske = new Uint8Array(bw * bh), stapel = [y0 * bw + x0];
+  const gleich = i => { i *= 4; if (ziel[3] < 40) return d[i + 3] < 40; return Math.abs(d[i] - ziel[0]) + Math.abs(d[i + 1] - ziel[1]) + Math.abs(d[i + 2] - ziel[2]) + Math.abs(d[i + 3] - ziel[3]) < 110; };
+  maske[stapel[0]] = 1;
+  const rand = [];
+  while (stapel.length) {
+    const i = stapel.pop(), x = i % bw;
+    for (const n of [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, i - bw, i + bw]) {
+      if (n < 0 || n >= bw * bh || maske[n]) continue;
+      if (gleich(n)) { maske[n] = 1; stapel.push(n); } else { maske[n] = 2; rand.push(n); }
+    }
+  }
+  for (let i = 0; i < maske.length; i++) if (maske[i] === 1) { d[i * 4] = f[0]; d[i * 4 + 1] = f[1]; d[i * 4 + 2] = f[2]; d[i * 4 + 3] = 255; }
+  for (const i of rand) { const a = d[i * 4 + 3] / 255; for (let k = 0; k < 3; k++) d[i * 4 + k] = d[i * 4 + k] * a + f[k] * (1 - a); d[i * 4 + 3] = 255; }
+  c.putImageData(bild, bx, by);
+}
+
+const BILD = p => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
+const PUNKT = r => BILD(`<circle cx="12" cy="12" r="${r}" fill="currentColor" stroke="none"/>`);
+// [Werkzeug, Bild, nötiger Zusatz]
+const WERKZEUGE = [
+  ['stift', BILD('<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>'), ''],
+  ['linie', BILD('<path d="M5 19L19 5"/>'), ''],
+  ['spray0', PUNKT(3), 'klein'],
+  ['spray1', PUNKT(5.5), ''],
+  ['spray2', PUNKT(9), 'gross'],
+  ['kreis', BILD('<circle cx="12" cy="12" r="8"/>'), 'formen'],
+  ['rechteck', BILD('<path d="M4 6h16v12H4z"/>'), 'formen'],
+  ['fuellen', BILD('<path d="M10 3l9 9-8 7-8-8zM4 11h14"/><path d="M20 15c2 3 1 5 0 5s-2-2 0-5z" fill="currentColor"/>'), 'formen'],
+  ['schablone', BILD('<path d="M12 3l2.7 5.8 6.3.7-4.7 4.2 1.3 6.3L12 16.8 6.4 20l1.3-6.3L3 9.5l6.3-.7z"/>'), 'schablonen']
+];
+
 export class Gestalten {
-  // h: { traktor, lader, stand, kaufe(preis, schmuck) -> bool, melde(text, schlecht), auspuff(art), sichern(), fertig(), gestaltet() }
+  // h: { traktor, lader, stand, kaufe(preis) -> bool, melde(text, schlecht), auspuff(art), farben(), sichern(), fertig(), gestaltet() }
   constructor(h) {
     this.h = h;
     this.aktiv = false;
     this.seite = 'links';
-    this.farbe = GRUNDFARBEN.weiss.farbe;
-    this.pinsel = 1;
-    this.schablone = null;
-    this.undo = { oben: [], links: [], rechts: [] };
+    this.farbe = FARBEN.weiss;
+    this.werkzeug = 'stift';
+    this.schablone = SCHABLONEN[0];
+    this.teil = 'rumpf';
+    this.undo = { oben: [], links: [], rechts: [], emblem: [] };
     this.geaendert = {};
-    this.misch = { a: GRUNDFARBEN.weiss.farbe, b: GRUNDFARBEN.schwarz.farbe, t: 0.5 };
+    this.misch = { a: FARBEN.rot, b: FARBEN.gelb, t: 0.5 };
     this.kamera = new THREE.PerspectiveCamera(40, 1, 0.1, 500);
     this.ray = new THREE.Raycaster();
     this.el = document.getElementById('gestalten');
     this.baue();
     this.zeiger();
+    const weg = () => { if (this.aktiv && Object.keys(this.geaendert).length) { this.ablegen(); this.h.sichern(); } };
+    document.addEventListener('visibilitychange', () => { if (document.hidden) weg(); });
+    window.addEventListener('pagehide', weg);
   }
 
-  groesse(aspect) { this.kamera.aspect = aspect; this.kamera.updateProjectionMatrix(); }
+  groesse(aspect) { this.kamera.aspect = aspect; this.kamera.updateProjectionMatrix(); if (!this.panel.hidden) this.schiebe(true); }
+  hat(z) { return !z || !!this.h.stand.zusatz[z]; }
 
   oeffne() {
     this.aktiv = true;
@@ -145,34 +220,40 @@ export class Gestalten {
     document.body.classList.add('gestalten');
     this.el.hidden = false;
     this.zeigeSeite(this.seite);
-    this.aktualisiere();
   }
 
   schliesse() {
-    this.probeWeg();
     this.aktiv = false;
     this.malen = null;
     this.el.hidden = true;
-    this.panel.hidden = true;
+    this.panelWeg();
     document.body.classList.remove('gestalten');
     this.h.lader.schwinge.visible = true;
-    // geänderte Flächen als PNG im Stand ablegen
+    this.ablegen();
+  }
+
+  // geänderte Flächen als PNG im Stand ablegen (auch, wenn das Spiel mitten im Malen geschlossen wird)
+  ablegen() {
     const st = this.h.stand;
     for (const k of Object.keys(this.geaendert)) st.spray[k] = this.h.traktor.flaechen[k].canvas.toDataURL('image/png');
     this.geaendert = {};
   }
 
-  zeigeSeite(s) {
-    this.seite = s;
-    this.setzeKamera();
-    this.aktualisiere();
+  zeigeSeite(s) { this.seite = s; this.panelWeg(); this.setzeKamera(); this.aktualisiere(); }
+
+  // Fenster offen: Traktor rückt nach links, damit man jede Änderung gleich sieht
+  schiebe(an) {
+    this.el.classList.toggle('offen', an);
+    const k = this.kamera, a = k.aspect;
+    if (an) k.setViewOffset(a, 1, a * 0.17, 0, a, 1); else k.clearViewOffset();
   }
 
   setzeKamera() {
-    const g = this.h.traktor.gruppe, a = ANSICHT[this.seite];
+    const g = this.h.traktor.gruppe, a = ANSICHT[this.ganz ? 'ganz' : this.seite], m = this.h.traktor.masse;
+    const punkt = p => new THREE.Vector3(...p).multiplyScalar(m.s).setY(p[1] * m.s + m.hub).applyMatrix4(g.matrixWorld);
     g.updateMatrixWorld(true);
-    this.kamera.position.set(...a.pos).applyMatrix4(g.matrixWorld);
-    this.kamera.lookAt(new THREE.Vector3(...a.ziel).applyMatrix4(g.matrixWorld));
+    this.kamera.position.copy(punkt(a.pos));
+    this.kamera.lookAt(punkt(a.ziel));
   }
 
   // ---- Oberfläche ----
@@ -184,92 +265,69 @@ export class Gestalten {
     eltern.appendChild(b);
     return b;
   }
+  kiste(eltern, id, klasse) { const d = document.createElement('div'); if (id) d.id = id; if (klasse) d.className = klasse; eltern.appendChild(d); return d; }
 
   baue() {
     const el = this.el;
     el.textContent = '';
-    const seiten = document.createElement('div'); seiten.id = 'gSeiten'; el.appendChild(seiten);
+    const seiten = this.kiste(el, 'gSeiten');
     this.seitenKnoepfe = {};
-    for (const [k, t] of [['oben', T.gOben], ['links', T.gLinks], ['rechts', T.gRechts]]) {
-      this.seitenKnoepfe[k] = this.knopf(seiten, t, 'gTab', () => this.zeigeSeite(k));
+    for (const [k, t] of [['oben', T.gOben], ['links', T.gLinks], ['rechts', T.gRechts], ['emblem', T.gEmblem]]) this.seitenKnoepfe[k] = this.knopf(seiten, t, 'gTab', () => this.zeigeSeite(k));
+    const links = this.kiste(el, 'gLinks');
+    const wz = this.kiste(links, 'gWerkzeuge');
+    this.wzKnoepfe = {};
+    for (const [id, bild] of WERKZEUGE) {
+      const b = this.knopf(wz, '', 'gWerkzeug', () => this.waehle(id));
+      b.innerHTML = bild + '<small></small>';
+      b.setAttribute('aria-label', T.gWerkzeug[id]);
+      this.wzKnoepfe[id] = b;
     }
-    const links = document.createElement('div'); links.id = 'gLinks'; el.appendChild(links);
-    this.farbenEl = document.createElement('div'); this.farbenEl.id = 'gFarben'; links.appendChild(this.farbenEl);
-    const pinsel = document.createElement('div'); pinsel.id = 'gPinsel'; links.appendChild(pinsel);
-    this.pinselKnoepfe = PINSEL.map((r, i) => {
-      const b = this.knopf(pinsel, '', 'gPinselKnopf', () => this.waehlePinsel(i));
-      b.style.setProperty('--d', (0.5 + i * 0.55) + 'rem');
-      b.setAttribute('aria-label', T.gPinsel[i]);
-      return b;
-    });
-    this.schabKnopf = this.knopf(links, T.gSchablonen, 'gAktion klein', () => this.zeigeSchablonen());
-    const rechts = document.createElement('div'); rechts.id = 'gRechts'; el.appendChild(rechts);
+    this.farbenEl = this.kiste(links, 'gFarben');
+    const rechts = this.kiste(el, 'gRechts');
     this.knopf(rechts, T.gZurueck, 'gAktion', () => this.rueckgaengig());
     this.loeschKnopf = this.knopf(rechts, T.gLoeschen, 'gAktion', () => this.loeschen());
     this.knopf(rechts, T.gMischen, 'gAktion', () => this.zeigeMischen());
+    this.knopf(rechts, T.gTeile, 'gAktion', () => this.zeigeTeile());
+    this.formKnopf = this.knopf(rechts, T.gEmblemForm, 'gAktion', () => this.zeigeEmblem());
     this.knopf(rechts, T.gText, 'gAktion', () => this.zeigeText());
     this.knopf(rechts, T.gAuspuff, 'gAktion', () => this.zeigeAuspuff());
     this.knopf(rechts, T.gFertig, 'gAktion gross', () => this.h.fertig());
-    this.hinweis = document.createElement('div'); this.hinweis.id = 'gHinweis'; el.appendChild(this.hinweis);
-    this.panel = document.createElement('div'); this.panel.id = 'gPanel'; this.panel.className = 'karte'; this.panel.hidden = true;
-    el.appendChild(this.panel);
+    this.hinweis = this.kiste(el, 'gHinweis');
+    this.panel = this.kiste(el, 'gPanel', 'karte'); this.panel.hidden = true;
   }
 
-  // Farbknöpfe: Grundfarben (gekauft oder mit Preis) und gemischte Palette
+  alleFarben() { return [...Object.entries(FARBEN).map(([k, f]) => [T.farbe[k], f]), ...this.h.stand.palette.map(f => [T.gEigene, f])]; }
+  // Reihe mit Farbknöpfen
+  farbReihe(eltern, gewaehlt, klick, klasse = 'gFarbe') {
+    for (const [name, f] of this.alleFarben()) {
+      const b = this.knopf(eltern, '', klasse, () => klick(f));
+      b.style.setProperty('--f', f);
+      b.setAttribute('aria-label', name);
+      b.classList.toggle('an', f === gewaehlt);
+    }
+  }
+
   aktualisiere() {
-    const st = this.h.stand;
     for (const [k, b] of Object.entries(this.seitenKnoepfe)) b.classList.toggle('an', k === this.seite);
     this.farbenEl.textContent = '';
-    const preis = GRUNDFARBEN_PREISE[Math.min(st.farben.filter(f => !GRUNDFARBEN[f].frei).length, GRUNDFARBEN_PREISE.length - 1)];
-    for (const [k, f] of Object.entries(GRUNDFARBEN)) {
-      const hat = st.farben.includes(k);
-      const b = this.knopf(this.farbenEl, hat ? '' : String(preis), 'gFarbe', () => this.waehleGrund(k, preis));
-      b.style.setProperty('--f', f.farbe);
-      b.setAttribute('aria-label', hat ? f.name : T.gFarbeKaufen(f.name, preis));
-      b.classList.toggle('zu', !hat);
-      b.classList.toggle('an', hat && f.farbe === this.farbe);
+    this.farbReihe(this.farbenEl, this.farbe, f => { this.farbe = f; this.aktualisiere(); });
+    for (const [id, , z] of WERKZEUGE) {
+      const b = this.wzKnoepfe[id];
+      b.classList.toggle('an', id === this.werkzeug);
+      b.classList.toggle('zu', !this.hat(z));
+      b.lastElementChild.textContent = this.hat(z) ? '' : ZUSATZ[z];
     }
-    for (const f of st.palette) {
-      const b = this.knopf(this.farbenEl, '', 'gFarbe', () => { this.farbe = f; this.aktualisiere(); });
-      b.style.setProperty('--f', f);
-      b.setAttribute('aria-label', f);
-      b.classList.toggle('an', f === this.farbe);
-    }
-    this.pinselKnoepfe.forEach((b, i) => {
-      const id = PINSEL_ID[i], hat = id === 'mittel' || st.pinsel[id];
-      b.classList.toggle('an', !this.schablone && i === this.pinsel);
-      b.classList.toggle('zu', !hat);
-      b.textContent = hat ? '' : PINSEL_PREISE[id];
-    });
-    this.schabKnopf.classList.toggle('an', !!this.schablone);
-    this.schabKnopf.textContent = this.schablone ? T.gSchablone[SCHABLONEN.indexOf(this.schablone)] : T.gSchablonen;
-    this.hinweis.textContent = T.gHinweis;
+    this.formKnopf.hidden = this.seite !== 'emblem';
+    this.hinweis.textContent = `${T.gWerkzeug[this.werkzeug]}: ${T.gHinweis[this.werkzeug.startsWith('spray') ? 'spray' : this.werkzeug]}`;
   }
 
-  waehleGrund(k, preis) {
-    const st = this.h.stand;
-    if (!st.farben.includes(k)) {
-      if (!this.h.kaufe(preis, true)) return;
-      st.farben.push(k);
-      this.h.melde(T.gekauftMeldung);
-    }
-    this.farbe = GRUNDFARBEN[k].farbe;
-    this.aktualisiere();
+  waehle(id) {
+    const z = WERKZEUGE.find(w => w[0] === id)[2], setze = () => { this.werkzeug = id; this.panelWeg(); this.aktualisiere(); if (id === 'schablone') this.zeigeSchablonen(); };
+    if (this.hat(z)) setze();
+    else { this.panelStart(T.zusatz[z][0]); this.zusatzZeile(this.panel, z, setze); this.panelZu(); }
   }
 
-  waehlePinsel(i) {
-    const st = this.h.stand, id = PINSEL_ID[i];
-    if (id !== 'mittel' && !st.pinsel[id]) {
-      if (!this.h.kaufe(PINSEL_PREISE[id], true)) return;
-      st.pinsel[id] = true;
-      this.h.melde(T.gekauftMeldung);
-    }
-    this.pinsel = i;
-    this.schablone = null;
-    this.aktualisiere();
-  }
-
-  // ---- Sprühen ----
+  // ---- Malen ----
   zeiger() {
     const flaeche = document.getElementById('bild');
     const punkt = e => {
@@ -283,83 +341,84 @@ export class Gestalten {
     };
     flaeche.addEventListener('pointerdown', e => {
       if (!this.aktiv || !this.panel.hidden || this.malen) return;
-      if (this.schablone) {
-        const p = punkt(e);
-        if (p) { this.merke(this.seite); this.geaendert[this.seite] = true; this.stempel(p); this.h.gestaltet(); }
+      const p = punkt(e), w = this.werkzeug;
+      if (w === 'schablone' || w === 'fuellen') {
+        if (!p) return;
+        this.beginne();
+        if (w === 'fuellen') fuelle(p.l.ctx, p.x, p.y, p.mesh.userData.bereich, this.farbe);
+        else this.imBereich(p, c => { c.translate(p.x, p.y); form(c, this.schablone, PINSEL[1] * p.l.px * 2.6); });
+        p.l.fertig();
         return;
       }
       // Strich beginnt auch neben der Fläche; Rückgängig-Schritt erst beim ersten Treffer
-      this.malen = { id: e.pointerId, letzter: null, gemerkt: false };
-      const p = punkt(e);
-      if (p) this.tupfeStart(p);
+      this.malen = { id: e.pointerId, letzter: null, start: null };
+      if (p) this.strich(p);
     });
     flaeche.addEventListener('pointermove', e => {
       if (!this.malen || e.pointerId !== this.malen.id) return;
       const p = punkt(e);
-      if (!p) { this.malen.letzter = null; return; }
-      if (!this.malen.gemerkt) { this.tupfeStart(p); return; }
-      const a = this.malen.letzter;
-      const r = PINSEL[this.pinsel] * PX_JE_M;
-      if (a && a.mesh === p.mesh) {
-        const d = Math.hypot(p.x - a.x, p.y - a.y), n = Math.max(1, Math.ceil(d / (r * 0.35)));
-        for (let i = 1; i <= n; i++) this.tupfe({ ...p, x: a.x + (p.x - a.x) * i / n, y: a.y + (p.y - a.y) * i / n }, true);
-        p.l.tex.needsUpdate = true;
-      } else this.tupfe(p);
-      this.malen.letzter = p;
+      if (p) this.strich(p); else this.malen.letzter = null;
     });
     const ende = e => { if (this.malen && e.pointerId === this.malen.id) this.malen = null; };
     flaeche.addEventListener('pointerup', ende);
     flaeche.addEventListener('pointercancel', ende);
   }
 
-  tupfeStart(p) {
-    this.merke(this.seite);
-    this.malen.gemerkt = true;
-    this.malen.letzter = p;
-    this.geaendert[this.seite] = true;
-    this.tupfe(p);
-    this.h.gestaltet();
-  }
-
-  // Ein weicher Sprühpunkt, auf den Bereich des getroffenen Teils begrenzt
-  tupfe(p, ohneUpdate) {
-    const c = p.l.ctx, r = PINSEL[this.pinsel] * PX_JE_M;
-    const [bx, by, bw, bh] = p.mesh.userData.bereich;
-    const f = this.farbe;
-    const v = c.createRadialGradient(p.x, p.y, 0, p.x, p.y, r);
-    v.addColorStop(0, f); v.addColorStop(0.55, f + 'e6'); v.addColorStop(1, f + '00');
-    c.save();
-    c.beginPath(); c.rect(bx, by, bw, bh); c.clip();
-    c.fillStyle = v;
-    c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2); c.fill();
-    c.restore();
-    if (!ohneUpdate) p.l.tex.needsUpdate = true;
-  }
-
-  // Schablone: Form in der Pinselgrösse stempeln (klein/mittel/gross)
-  stempel(p) {
-    const c = p.l.ctx, r = PINSEL[this.pinsel] * PX_JE_M * 2.6;
-    const [bx, by, bw, bh] = p.mesh.userData.bereich;
-    c.save();
-    c.beginPath(); c.rect(bx, by, bw, bh); c.clip();
-    c.translate(p.x, p.y);
-    c.fillStyle = this.farbe;
-    form(c, this.schablone, r);
-    c.restore();
-    p.l.tex.needsUpdate = true;
-  }
-
-  merke(seite) {
-    const l = this.h.traktor.flaechen[seite], u = this.undo[seite];
+  beginne() {
+    const l = this.h.traktor.flaechen[this.seite], u = this.undo[this.seite];
     u.push(l.ctx.getImageData(0, 0, l.W, l.H));
     if (u.length > UNDO_MAX) u.shift();
+    this.geaendert[this.seite] = true;
+    this.h.gestaltet();
+  }
+  // auf den Bereich des getroffenen Teils begrenzt zeichnen
+  imBereich(p, tu) {
+    const c = p.l.ctx, [bx, by, bw, bh] = p.mesh.userData.bereich;
+    c.save();
+    c.beginPath(); c.rect(bx, by, bw, bh); c.clip();
+    c.fillStyle = c.strokeStyle = this.farbe; c.lineCap = c.lineJoin = 'round';
+    c.lineWidth = STIFT * 2 * p.l.px;
+    tu(c);
+    c.restore();
+  }
+
+  strich(p) {
+    const m = this.malen, w = this.werkzeug;
+    if (!m.start) { this.beginne(); m.start = p; }
+    const a = m.letzter && m.letzter.mesh === p.mesh ? m.letzter : p;
+    if (w === 'stift') this.imBereich(p, c => { c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(p.x + 0.01, p.y); c.stroke(); });
+    else if (w.startsWith('spray')) {
+      const r = PINSEL[Number(w[5])] * p.l.px, n = Math.max(1, Math.ceil(Math.hypot(p.x - a.x, p.y - a.y) / (r * 0.35)));
+      this.imBereich(p, c => { for (let i = 1; i <= n; i++) this.tupfe(c, a.x + (p.x - a.x) * i / n, a.y + (p.y - a.y) * i / n, r); });
+    } else if (m.start.mesh === p.mesh) {
+      // Linie, Kreis, Rechteck: Vorschau folgt dem Finger
+      const s = m.start, u = this.undo[this.seite];
+      p.l.ctx.putImageData(u[u.length - 1], 0, 0);
+      this.imBereich(p, c => {
+        c.lineWidth *= 1.5;
+        c.beginPath();
+        if (w === 'linie') { c.moveTo(s.x, s.y); c.lineTo(p.x, p.y); } else if (w === 'kreis') c.arc(s.x, s.y, Math.hypot(p.x - s.x, p.y - s.y), 0, Math.PI * 2);
+        else c.rect(Math.min(s.x, p.x), Math.min(s.y, p.y), Math.abs(p.x - s.x), Math.abs(p.y - s.y));
+        c.stroke();
+      });
+    }
+    m.letzter = p;
+    p.l.fertig();
+  }
+
+  // Ein weicher Sprühpunkt
+  tupfe(c, x, y, r) {
+    const f = this.farbe, v = c.createRadialGradient(x, y, 0, x, y, r);
+    v.addColorStop(0, f); v.addColorStop(0.55, f + 'e6'); v.addColorStop(1, f + '00');
+    c.fillStyle = v;
+    c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill();
   }
 
   rueckgaengig() {
     const u = this.undo[this.seite], l = this.h.traktor.flaechen[this.seite];
     if (!u.length) return;
     l.ctx.putImageData(u.pop(), 0, 0);
-    l.tex.needsUpdate = true;
+    l.fertig();
     this.geaendert[this.seite] = true;
   }
 
@@ -374,11 +433,10 @@ export class Gestalten {
       return;
     }
     this.loeschZurueck();
+    this.beginne();
     const l = this.h.traktor.flaechen[this.seite];
-    this.merke(this.seite);
     l.ctx.clearRect(0, 0, l.W, l.H);
-    l.tex.needsUpdate = true;
-    this.geaendert[this.seite] = true;
+    l.fertig();
   }
   loeschZurueck() {
     this.loeschFrage = false;
@@ -386,151 +444,118 @@ export class Gestalten {
     this.loeschKnopf.classList.remove('warn');
   }
 
-  // ---- Panels ----
+  // ---- Fenster ----
   panelStart(titel) {
-    if (titel !== this.probeTitel) this.probeWeg();   // v1.1: Anprobe endet beim Wechsel in ein anderes Fenster
-    const p = this.panel;
+    const p = this.panel, h = document.createElement('h2');
     p.textContent = '';
     p.hidden = false;
-    const h = document.createElement('h2'); h.textContent = titel; p.appendChild(h);
+    this.ganz = false;
+    this.schiebe(true);
+    h.textContent = titel; p.appendChild(h);
     return p;
   }
-  panelZu(p) { this.knopf(p, T.gPanelZu, 'gross', () => { this.probeWeg(); this.panel.hidden = true; this.h.sichern(); this.aktualisiere(); }); }
-
-  // v1.1 „Erst ansehen, dann kaufen“: Auspuff oder Text-Stufe nur probehalber zeigen; ohne Kauf wieder wie vorher
-  probeWeg() {
-    const st = this.h.stand;
-    if (this.probeAuspuff) this.h.auspuff(st.auspuff);
-    if (this.probeText) zeichneText(this.h.traktor.textLeinwand, st.text);
-    this.probeAuspuff = null; this.probeText = 0; this.probeTitel = null;
-  }
-  // Kauf-Knopf der Anprobe: bei zu wenig Münzen grau mit „Noch n Münzen sparen“
-  probeKaufKnopf(p, preis, kauf) {
-    const st = this.h.stand, ok = st.muenzen >= preis;
-    const b = this.knopf(p, ok ? T.probeKaufen(preis) : T.probeSparen(preis - st.muenzen), 'gross', () => {
-      if (!this.h.kaufe(preis, true)) return;
-      this.probeAuspuff = null; this.probeText = 0; this.probeTitel = null;   // gekauft: nicht zurückstellen
-      kauf();
-      this.h.melde(T.gekauftMeldung);
-    });
-    b.disabled = !ok;
-    return b;
-  }
+  panelWeg() { this.panel.hidden = true; this.ganz = false; this.schiebe(false); }
+  panelZu() { this.knopf(this.panel, T.gPanelZu, 'gross', () => { this.panelWeg(); this.h.sichern(); this.aktualisiere(); }); }
   info(p, text) { const i = document.createElement('p'); i.className = 'info'; i.textContent = text; p.appendChild(i); return i; }
-  kaufKnopf(p, text, preis, kauf) {
-    const st = this.h.stand;
-    const b = this.knopf(p, st.muenzen >= preis ? text : `${text} – ${T.zuWenigKurz}`, 'gross', () => { if (this.h.kaufe(preis, true)) { kauf(); this.h.melde(T.gekauftMeldung); } });
-    b.disabled = st.muenzen < preis;
-    return b;
+  // Zusatzwerkzeug: was es kann, was es kostet, dann kaufen; true, wenn schon vorhanden
+  zusatzZeile(p, z, danach) {
+    if (this.hat(z)) return true;
+    const st = this.h.stand, preis = ZUSATZ[z], ok = st.muenzen >= preis, k = this.kiste(p, '', 'gZusatz'), t = this.kiste(k);
+    const b = document.createElement('b'); b.textContent = T.zusatz[z][0]; t.appendChild(b);
+    this.info(t, T.zusatz[z][1]);
+    const kauf = this.knopf(k, ok ? T.probeKaufen(preis) : T.probeSparen(preis - st.muenzen), 'gross', () => {
+      if (!this.h.kaufe(preis)) return;
+      st.zusatz[z] = true;
+      this.h.sichern();
+      this.h.melde(T.gekauftMeldung);
+      danach();
+    });
+    kauf.disabled = !ok;
+    return false;
+  }
+  wahl(p, werte, aktiv, setze, mach) {
+    const z = this.kiste(p, '', 'zeile gWahl');
+    werte.forEach((w, i) => {
+      const b = this.knopf(z, String(w), 'zweit', () => setze(i));
+      if (mach) mach(b, i);
+      b.classList.toggle('an', i === aktiv);
+    });
   }
 
   zeigeSchablonen() {
-    const st = this.h.stand, p = this.panelStart(T.gSchablonen);
-    if (!st.pinsel.schablonen) {
-      this.kaufKnopf(p, T.gPinselKaufen(T.gSchablonen, PINSEL_PREISE.schablonen), PINSEL_PREISE.schablonen, () => { st.pinsel.schablonen = true; this.zeigeSchablonen(); });
-      this.panelZu(p);
-      return;
+    const p = this.panelStart(T.gSchablonen);
+    this.wahl(p, T.gSchablone, SCHABLONEN.indexOf(this.schablone), i => { this.schablone = SCHABLONEN[i]; this.panelWeg(); this.aktualisiere(); });
+    this.panelZu();
+  }
+
+  // Farben je Teil: Rumpf gratis, Dach, Felgen und Rahmen mit Zusatz
+  zeigeTeile() {
+    const st = this.h.stand, p = this.panelStart(T.gTeile), neu = () => { this.h.farben(); this.h.gestaltet(); this.zeigeTeile(); };
+    this.ganz = true;
+    this.wahl(p, TEILE.map(t => T.teil[t]), TEILE.indexOf(this.teil), i => { this.teil = TEILE[i]; this.zeigeTeile(); });
+    if (this.teil === 'rumpf' || this.zusatzZeile(p, 'teile', () => this.zeigeTeile())) {
+      this.farbReihe(this.kiste(p, '', 'gMischZeile'), st.teile[this.teil], f => { st.teile[this.teil] = f; neu(); });
+      this.knopf(p, T.gTeilStandard, 'zweit', () => { st.teile[this.teil] = null; neu(); }).disabled = !st.teile[this.teil];
+      this.info(p, T.gTeileInfo);
     }
-    const liste = document.createElement('div'); liste.className = 'zeile gWahl'; p.appendChild(liste);
-    SCHABLONEN.forEach((s, i) => {
-      const b = this.knopf(liste, T.gSchablone[i], 'zweit', () => { this.schablone = s; this.panel.hidden = true; this.aktualisiere(); });
-      b.classList.toggle('an', this.schablone === s);
-    });
-    this.knopf(p, T.gPinsel[1], 'zweit', () => { this.schablone = null; this.panel.hidden = true; this.aktualisiere(); });
-    this.panelZu(p);
+    this.panelZu();
+  }
+
+  zeigeEmblem() {
+    const e = this.h.stand.emblem, p = this.panelStart(T.gEmblemForm), neu = () => { this.h.traktor.flaechen.emblem.fertig(); this.h.gestaltet(); this.zeigeEmblem(); };
+    if (this.zusatzZeile(p, 'emblemFormen', () => this.zeigeEmblem())) this.wahl(p, T.gFormen, EMBLEM_FORMEN.indexOf(e.form), i => { e.form = EMBLEM_FORMEN[i]; neu(); });
+    this.info(p, T.gEmblemGrund);
+    this.farbReihe(this.kiste(p, '', 'gMischZeile'), e.grund, f => { e.grund = f; neu(); });
+    this.knopf(p, T.gOhneGrund, 'zweit', () => { e.grund = null; neu(); }).disabled = !e.grund;
+    this.panelZu();
   }
 
   // Mischpalette: Stufe 1 halb-halb, 2 heller/dunkler, 3 frei
   zeigeMischen() {
-    const st = this.h.stand, p = this.panelStart(T.gMischen);
-    if (st.misch < 1) {
-      this.info(p, T.gMischInfo[0]);
-      this.kaufKnopf(p, T.gMischenFrei(MISCH_PREISE[0]), MISCH_PREISE[0], () => { st.misch = 1; this.zeigeMischen(); });
-      this.panelZu(p);
-      return;
-    }
-    const m = this.misch;
-    if (st.misch < 3) m.t = 0.5;
-    const verfuegbar = [...st.farben.map(k => GRUNDFARBEN[k].farbe), ...st.palette];
-    const wahl = (titel, key) => {
-      this.info(p, titel);
-      const z = document.createElement('div'); z.className = 'gMischZeile'; p.appendChild(z);
-      for (const f of verfuegbar) {
-        const b = this.knopf(z, '', 'gFarbe klein', () => { m[key] = f; this.zeigeMischen(); });
-        b.style.setProperty('--f', f);
-        b.classList.toggle('an', m[key] === f);
+    const st = this.h.stand, p = this.panelStart(T.gMischen), m = this.misch, nochmal = () => this.zeigeMischen();
+    if (this.zusatzZeile(p, 'misch1', nochmal)) {
+      if (!this.hat('misch3')) m.t = 0.5;
+      for (const [titel, k] of [[T.gMischA, 'a'], [T.gMischB, 'b']]) {
+        this.info(p, titel);
+        this.farbReihe(this.kiste(p, '', 'gMischZeile'), m[k], f => { m[k] = f; nochmal(); }, 'gFarbe klein');
       }
-    };
-    wahl(T.gMischA, 'a');
-    wahl(T.gMischB, 'b');
-    if (st.misch >= 3) {
-      const r = document.createElement('input');
-      r.type = 'range'; r.min = 10; r.max = 90; r.step = 10; r.value = Math.round(m.t * 100);
-      r.setAttribute('aria-label', 'Mischverhältnis');
-      r.addEventListener('input', () => { m.t = r.value / 100; vorschau.style.background = mische(m.a, m.b, m.t); });
-      p.appendChild(r);
+      const vorschau = document.createElement('div'); vorschau.className = 'gVorschau';
+      const zeige = () => { vorschau.style.background = mische(m.a, m.b, m.t); };
+      if (this.hat('misch3')) {
+        const r = document.createElement('input');
+        r.type = 'range'; r.min = 10; r.max = 90; r.step = 10; r.value = Math.round(m.t * 100);
+        r.setAttribute('aria-label', T.gVerhaeltnis);
+        r.addEventListener('input', () => { m.t = r.value / 100; zeige(); });
+        p.appendChild(r);
+      }
+      p.appendChild(vorschau); zeige();
+      if (this.hat('misch2')) {
+        const z = this.kiste(p, '', 'zeile');
+        for (const [text, f] of [[T.gHeller, FARBEN.weiss], [T.gDunkler, FARBEN.schwarz]]) this.knopf(z, text, 'zweit', () => { m.a = m.b = mische(mische(m.a, m.b, m.t), f, 0.25); m.t = 0.5; nochmal(); });
+      }
+      const voll = st.palette.length >= PALETTE_MAX;
+      this.knopf(p, voll ? T.gPaletteVoll : T.gInPalette, 'gross', () => {
+        const f = mische(m.a, m.b, m.t);
+        if (!this.alleFarben().some(x => x[1] === f)) st.palette.push(f);
+        this.farbe = f;
+        this.h.sichern();
+        this.panelWeg();
+        this.aktualisiere();
+      }).disabled = voll;
+      if (voll) this.knopf(p, T.gPaletteLeeren, 'zweit', () => { st.palette.shift(); this.h.sichern(); nochmal(); this.aktualisiere(); });
+      if (this.zusatzZeile(p, 'misch2', nochmal)) this.zusatzZeile(p, 'misch3', nochmal);
     }
-    const vorschau = document.createElement('div'); vorschau.className = 'gVorschau'; p.appendChild(vorschau);
-    vorschau.style.background = mische(m.a, m.b, m.t);
-    if (st.misch >= 2) {
-      const z = document.createElement('div'); z.className = 'zeile'; p.appendChild(z);
-      this.knopf(z, T.gHeller, 'zweit', () => { m.a = mische(m.a, GRUNDFARBEN.weiss.farbe, 0.3); m.b = m.a; m.t = 0.5; this.zeigeMischen(); });
-      this.knopf(z, T.gDunkler, 'zweit', () => { m.a = mische(m.a, GRUNDFARBEN.schwarz.farbe, 0.3); m.b = m.a; m.t = 0.5; this.zeigeMischen(); });
-    }
-    const voll = st.palette.length >= PALETTE_MAX;
-    const b = this.knopf(p, voll ? T.gPaletteVoll : T.gInPalette, 'gross', () => {
-      const f = mische(m.a, m.b, m.t);
-      if (!st.palette.includes(f)) st.palette.push(f);
-      this.farbe = f;
-      this.h.sichern();
-      this.panel.hidden = true;
-      this.aktualisiere();
-    });
-    b.disabled = voll;
-    if (st.misch < 3) {
-      const s = st.misch + 1;
-      this.info(p, T.gMischInfo[s - 1]);
-      this.kaufKnopf(p, T.gMischStufe(s, MISCH_PREISE[s - 1]), MISCH_PREISE[s - 1], () => { st.misch = s; this.zeigeMischen(); });
-    }
-    this.panelZu(p);
+    this.panelZu();
   }
 
   zeigeText() {
-    const st = this.h.stand, t = st.text, p = this.panelStart(T.gText);
-    // v1.1: nächste Stufe erst ansehen (Beispiel am Traktor), dann kaufen oder zurück
-    const stufeKaufen = () => {
-      if (t.stufe >= TEXT_PREISE.length) return;
-      const s = t.stufe + 1, preis = TEXT_PREISE[s - 1];
-      this.info(p, T.gTextStufeInfo[s - 1]);
-      if (this.probeText !== s) {
-        this.knopf(p, T.probeStufeAnsehen(s), 'gross', () => {
-          this.probeTitel = T.gText; this.probeText = s;
-          if (this.seite === 'oben') this.zeigeSeite('links');   // Text steht seitlich an der Haube
-          zeichneText(this.h.traktor.textLeinwand, {
-            ...t, stufe: s, inhalt: t.inhalt || T.gTextBeispiel,
-            farbe: s === 2 ? 3 : t.farbe, schrift: s === 3 ? Math.min(2, TEXT.schriften.length - 1) : t.schrift,
-            umriss: s === 4 ? true : t.umriss, schatten: s === 4 ? true : t.schatten
-          });
-          this.zeigeText();
-        });
-        return;
-      }
-      this.info(p, T.probeTextInfo);
-      const z = document.createElement('div'); z.className = 'zeile'; p.appendChild(z);
-      this.probeKaufKnopf(z, preis, () => { t.stufe = s; zeichneText(this.h.traktor.textLeinwand, t); this.h.sichern(); this.zeigeText(); });
-      this.knopf(z, T.probeDochNicht, 'zweit', () => { this.probeWeg(); this.zeigeText(); });
-    };
-    if (t.stufe < 1) {
-      this.info(p, T.gTextInfo);
-      stufeKaufen();
-      this.panelZu(p);
-      return;
-    }
+    const st = this.h.stand, t = st.text;
+    if (this.seite !== 'links' && this.seite !== 'rechts') this.zeigeSeite('links');   // Text steht seitlich an der Haube
+    const p = this.panelStart(T.gText), nochmal = () => this.zeigeText();
     const neu = () => { zeichneText(this.h.traktor.textLeinwand, t); this.h.gestaltet(); };
     const ein = document.createElement('input');
     ein.type = 'text'; ein.maxLength = TEXT.max; ein.value = t.inhalt;
     ein.autocomplete = 'off'; ein.spellcheck = false;
-    ein.setAttribute('autocapitalize', 'characters');
     ein.setAttribute('aria-label', T.gText);
     // Tastenkürzel des Spiels (E, Q, M, H, V) beim Tippen nicht auslösen
     for (const ty of ['keydown', 'keyup']) ein.addEventListener(ty, e => e.stopPropagation());
@@ -542,50 +567,26 @@ export class Gestalten {
     });
     p.appendChild(ein);
     this.info(p, T.gTextHinweis);
-    const zeile = (werte, aktiv, setze, mach) => {
-      const z = document.createElement('div'); z.className = 'zeile gWahl';
-      werte.forEach((w, i) => {
-        const b = this.knopf(z, '', 'zweit', () => { setze(i); neu(); this.zeigeText(); });
-        mach(b, w, i);
-        b.classList.toggle('an', i === aktiv);
-      });
-      p.appendChild(z);
-    };
-    if (t.stufe >= 2) zeile(TEXT.farben, t.farbe, i => { t.farbe = i; }, (b, f) => { b.style.background = f; b.setAttribute('aria-label', f); });
-    if (t.stufe >= 3) zeile(TEXT.schriften, t.schrift, i => { t.schrift = i; }, (b, s) => { b.textContent = s.name; b.style.font = s.font.replace(/\d+px/, '1.1rem'); });
-    if (t.stufe >= 4) {
-      const z = document.createElement('div'); z.className = 'zeile gWahl'; p.appendChild(z);
-      const u = this.knopf(z, T.gUmriss, 'zweit', () => { t.umriss = !t.umriss; neu(); this.zeigeText(); });
-      u.classList.toggle('an', !!t.umriss);
-      const s = this.knopf(z, T.gSchatten, 'zweit', () => { t.schatten = !t.schatten; neu(); this.zeigeText(); });
-      s.classList.toggle('an', !!t.schatten);
+    const setze = (k, w) => { t[k] = w; neu(); nochmal(); };
+    this.wahl(p, T.gGroessen, t.groesse, i => setze('groesse', i));
+    this.wahl(p, T.gLagen, t.lage, i => setze('lage', i));
+    this.wahl(p, T.gNeigung, t.neigung + 1, i => setze('neigung', i - 1));
+    if (this.zusatzZeile(p, 'textFarbig', nochmal)) this.farbReihe(this.kiste(p, '', 'gMischZeile'), t.farbe, f => setze('farbe', f), 'gFarbe klein');
+    if (this.zusatzZeile(p, 'schriften', nochmal)) this.wahl(p, T.gSchriften, t.schrift, i => setze('schrift', i), (b, i) => { b.style.font = TEXT.schriften[i].font.replace('{g}px', '1.05rem'); });
+    if (this.zusatzZeile(p, 'umriss', nochmal)) {
+      const z = this.kiste(p, '', 'zeile gWahl');
+      this.knopf(z, T.gUmriss, 'zweit' + (t.umriss ? ' an' : ''), () => setze('umriss', !t.umriss));
+      this.knopf(z, T.gSchatten, 'zweit' + (t.schatten ? ' an' : ''), () => setze('schatten', !t.schatten));
     }
-    stufeKaufen();
-    this.panelZu(p);
+    this.panelZu();
   }
 
+  // Nur zwischen gekauften Auspuffen wechseln; neue gibt es in der Werkstatt unter „Tuning“
   zeigeAuspuff() {
     const st = this.h.stand, p = this.panelStart(T.gAuspuff);
-    const liste = document.createElement('div'); liste.className = 'gListe'; p.appendChild(liste);
-    for (const [k, a] of Object.entries(AUSPUFF)) {
-      const hat = st.auspuffe.includes(k), gew = st.auspuff === k, probe = this.probeAuspuff === k;
-      const z = document.createElement('div'); z.className = 'ware' + (gew && !this.probeAuspuff ? ' gewaehlt' : '') + (probe ? ' probe' : '');
-      const n = document.createElement('div'); n.className = 'name'; n.textContent = a.name;
-      const pr = document.createElement('div'); pr.className = 'preis'; pr.textContent = hat ? T.gekauft : T.preis(a.preis);
-      z.append(n, pr);
-      if (hat) {
-        const b = this.knopf(z, gew ? T.gewaehlt : T.waehlen, '', () => { this.probeWeg(); st.auspuff = k; this.h.auspuff(k); this.zeigeAuspuff(); });
-        b.disabled = gew;
-      } else if (!probe) {
-        // v1.1: erst ansehen – Auspuff probehalber am Traktor
-        this.knopf(z, T.ansehen, '', () => { this.probeTitel = T.gAuspuff; this.probeAuspuff = k; this.h.auspuff(k); this.zeigeAuspuff(); });
-      } else {
-        this.probeKaufKnopf(z, a.preis, () => { st.auspuffe.push(k); st.auspuff = k; this.h.auspuff(k); this.h.sichern(); this.zeigeAuspuff(); });
-        this.knopf(z, T.probeDochNicht, 'zweit', () => { this.probeWeg(); this.zeigeAuspuff(); });
-      }
-      liste.appendChild(z);
-    }
-    if (this.probeAuspuff) this.info(p, T.probeAuspuffInfo);
-    this.panelZu(p);
+    this.ganz = true;
+    this.wahl(p, st.auspuffe.map(a => AUSPUFF[a].name), st.auspuffe.indexOf(st.auspuff), i => { st.auspuff = st.auspuffe[i]; this.h.auspuff(st.auspuff); this.zeigeAuspuff(); });
+    this.info(p, T.gAuspuffInfo);
+    this.panelZu();
   }
 }

@@ -1,22 +1,26 @@
 // Spielwelt: Gelände, Strassen, Felder, Hof, Steigung, Himmel (PLAN Abschnitt 2/3)
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { zusammenfassen } from './zusammenfassen.js';
+import { baueWerkstatt, baueScheune, baueTankstelle, baueDekoration, HALLE, HAEUSER, NACHBARHOEFE } from './gebaeude.js';
+import { SPIEL, BAHN, aufBahn, spielHoehe, wellen, imSpiel, baueSchanzen, bauePark, baueBerge, wiesenBaeume } from './landschaft.js';
+export { HALLE, SPIEL, BAHN, imSpiel };
 
 // Masse in Metern; x = Osten, z = Süden
-const HUEGEL = { x: 165, z: 70, hoehe: 13, sx: 50, sz: 42 };   // grösste Steigung ca. 19 %
+export const HUEGEL = { x: 165, z: 70, hoehe: 13, sx: 50, sz: 42 };   // grösste Steigung ca. 19 %
 export const ZIEL = { x: 160, z: 70, radius: 14 };
 export const START = { x: -24, z: 0, richtung: -Math.PI / 2 }; // Blick nach Osten
 
 // Rundballen auf dem Stoppelfeld (Auftrag v0.2)
 export const BALLEN_PLAETZE = [[48, -96], [70, -62], [92, -104], [104, -48], [58, -38], [116, -84]];
-// Scheune: Mitte (-32, -12), 22 × 13 m, Tor (6 m) nach Osten; Lagerfläche innen, Pfeilziel kurz hinter dem Tor
-const SCHEUNE = { x: -32, z: -12, bx: 22, bz: 13, tor: 6 };
+// Scheune: Mitte (-32, -12), 22 × 13 m, Tor (7 m) nach Osten; Lagerfläche innen, Pfeilziel kurz hinter dem Tor
+const SCHEUNE = { x: -32, z: -12, bx: 22, bz: 13, tor: 7 };
 export const SCHEUNE_LAGER = { x0: -42.4, x1: -21.4, z0: -17.9, z1: -6.1, zielX: -27, zielZ: -12 };
-// Werkstatt-Platz vor dem Geräteschuppen (Tor nach Osten): hier wird repariert
-export const WERKSTATT = { x0: -27, x1: -18, z0: 13.5, z1: 22.5 };
+// v2.0 Werkstatt: Halle (HALLE in gebaeude.js) und Vorplatz; hier wird gekauft, lackiert, getunt, repariert
+export const WERKSTATT = { x0: -42, x1: -18, z0: 12, z1: 24 };
 
-// v1.0 neue Orte (PLAN Entscheidungen 16.12.2026 „v1.0 Welt“), Welt etwa 600 × 480 m
-export const GRENZE = { x0: -300, x1: 300, z0: -240, z1: 240 };
+// v1.0 neue Orte (PLAN Entscheidungen 16.12.2026 „v1.0 Welt“), Welt etwa 600 × 480 m; v2.0: im Süden 80 m mehr für den Funpark
+export const GRENZE = { x0: -300, x1: 300, z0: -240, z1: 320 };
 export const ORTE = {
   tankstelle: { x0: -12, x1: -2, z0: 5, z1: 13, name: 'Tankstelle' },
   sandplatz: { x0: -14, x1: -3, z0: 17, z1: 28, name: 'Sandplatz' },
@@ -25,7 +29,7 @@ export const ORTE = {
   muehle: { x0: 28, x1: 52, z0: -184, z1: -172, name: 'Mühle' },                                // Paletten abholen
   wasserstelle: { x0: -124, x1: -112, z0: -47, z1: -33, name: 'Wasserstelle' },
   traenke: { x0: -184, x1: -173, z0: 104, z1: 118, name: 'Tränke' },
-  weide: { x0: -262, x1: -186, z0: 40, z1: 130, gatter: { x: -186, z: 82, breite: 6 } },
+  weide: { x0: -262, x1: -186, z0: 40, z1: 130, gatter: { x: -186, z: 82, breite: 7.5 } },
   sandgrube: { x0: -255, x1: -185, z0: -140, z1: -62, haufen: { x: -218, z: -100, r: 6 } },
   holz: { x0: 182, x1: 202, z0: -132, z1: -98 },                                               // Stämme am Waldrand
   grubberfeld: { x0: 20, x1: 80, z0: 70, z1: 130 },
@@ -34,14 +38,15 @@ export const ORTE = {
 };
 export const imBereich = (b, x, z) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1;
 
-// Höhe des Geländes an (x, z)
-export function hoehe(x, z) {
+// Höhe des Geländes an (x, z); v2.0: hoehe mit Spielgelände (Wellen, Schanzen), grund ohne
+export const hoehe = (x, z) => grund(x, z) + spielHoehe(x, z);
+function grund(x, z) {
   const dx = x - HUEGEL.x, dz = z - HUEGEL.z;
   const h = HUEGEL.hoehe * Math.exp(-(dx * dx) / (2 * HUEGEL.sx ** 2) - (dz * dz) / (2 * HUEGEL.sz ** 2));
   return h + 0.15 * Math.sin(x * 0.05) * Math.cos(z * 0.04);
 }
 
-const STRASSEN = [
+export const STRASSEN = [
   // [x0, z0, x1, z1, richtung] richtung 'x' = verläuft Ost-West, 'z' = Nord-Süd
   [-84, -164, 164, -156, 'x'],
   [-84, 156, 164, 164, 'x'],
@@ -55,17 +60,18 @@ const STRASSEN = [
   [36, -184, 44, -164, 'z'],
   [164, -119, 182, -111, 'x']
 ];
-const FELDER = [
+export const FELDER = [
   { x0: 20, z0: -130, x1: 130, z1: -20, art: 'stoppel' },
   { x0: 20, z0: 20, x1: 130, z1: 130, art: 'acker' }
 ];
-const HOF = { x0: -46, z0: -26, x1: 4, z1: 30 };
+export const HOF = { x0: -46, z0: -26, x1: 10, z1: 30 };
 
 // Untergrund für den Rollwiderstand
 export function untergrund(x, z) {
   for (const s of STRASSEN) if (x >= s[0] && x <= s[2] && z >= s[1] && z <= s[3]) return 'strasse';
   if (x >= HOF.x0 && x <= HOF.x1 && z >= HOF.z0 && z <= HOF.z1) return 'hof';
   if (imBereich(ORTE.sandgrube, x, z)) return 'feld';
+  if (imSpiel(x, z)) return aufBahn(x, z) ? 'strasse' : 'hof';
   for (const f of FELDER) if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1) return 'feld';
   return 'wiese';
 }
@@ -131,14 +137,14 @@ const TEX = {
 };
 
 // Fläche, die dem Gelände folgt
-function flaeche(x0, z0, x1, z1, schritt, versatz, uv, mat) {
+function flaeche(x0, z0, x1, z1, schritt, versatz, uv, mat, h = grund) {
   const nx = Math.max(1, Math.ceil((x1 - x0) / schritt));
   const nz = Math.max(1, Math.ceil((z1 - z0) / schritt));
   const pos = [], uvs = [], idx = [];
   for (let i = 0; i <= nx; i++) {
     for (let j = 0; j <= nz; j++) {
       const x = x0 + (x1 - x0) * i / nx, z = z0 + (z1 - z0) * j / nz;
-      pos.push(x, hoehe(x, z) + versatz, z);
+      pos.push(x, h(x, z) + versatz, z);
       const [u, v] = uv(x, z);
       uvs.push(u, v);
     }
@@ -165,7 +171,7 @@ function material(tex, rauh, extra) {
 }
 
 export function baueWelt(szene, renderer) {
-  const hindernisse = [];
+  const hindernisse = [], vorher = new Set(szene.children);
 
   // Himmel
   const himmel = new Sky();
@@ -177,9 +183,9 @@ export function baueWelt(szene, renderer) {
   szene.add(himmel);
   szene.fog = new THREE.Fog(0xc9d9e4, 140, 460);
 
-  // Licht
-  szene.add(new THREE.HemisphereLight(0xdce9ff, 0x5f5236, 1.1));
-  const licht = new THREE.DirectionalLight(0xfff4e0, 2.4);
+  // Licht (v2.0: mehr Himmelslicht und helleres Bodenlicht, damit Schattenseiten und Schilder lesbar sind)
+  szene.add(new THREE.HemisphereLight(0xe4eeff, 0xa39a80, 2.0));
+  const licht = new THREE.DirectionalLight(0xfff4e0, 2.2);
   licht.position.copy(sonne).multiplyScalar(80);
   licht.castShadow = true;
   licht.shadow.mapSize.set(1024, 1024);
@@ -219,6 +225,13 @@ export function baueWelt(szene, renderer) {
     szene.add(flaeche(x0, z0, x1, z1, 3, 0.06, uv, matS));
   }
 
+  // Spielgelände: heller Boden mit Wellen
+  szene.add(flaeche(SPIEL.x0, SPIEL.z0, SPIEL.x1, SPIEL.z1, 2, 0.03, (x, z) => [x / 7, z / 7], material(TEX.sand(), 1, { color: 0xf2dcae, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    (x, z) => grund(x, z) + wellen(x, z)));
+  szene.add(flaeche(-170, 140, -162, 151, 3, 0.03, (x, z) => [x / 5, z / 5], versatzMat(TEX.kies(), 0.9)));   // Zufahrt zum Funpark
+  // Zufahrten zu den Nachbarhöfen
+  for (const N of NACHBARHOEFE) szene.add(flaeche(N.x - 4, N.s > 0 ? 164 : N.z + 1, N.x + 4, N.s > 0 ? N.z - 1 : -164, 4, 0.03, (x, z) => [x / 5, z / 5], versatzMat(TEX.kies(), 0.9)));
+
   // Gebäude
   const holz = material(TEX.holz(), 0.85);
   const blech = new THREE.MeshStandardMaterial({ map: TEX.blech(), roughness: 0.5, metalness: 0.4 });
@@ -257,76 +270,21 @@ export function baueWelt(szene, renderer) {
     hindernisse.push({ art: 'box', x0: cx - bx / 2, x1: cx + bx / 2, z0: cz - bz / 2, z1: cz + bz / 2 });
     return g;
   }
-  // Scheune begehbar: Wände mit Toröffnung nach Osten, Giebeldach (v0.2: Ballen einlagern)
+  // v2.0: Scheune, Werkstatt-Halle, Nachbarhöfe und Weiler (gebaeude.js)
+  const scheune = baueScheune(szene, hindernisse, hoehe, SCHEUNE, holz, blech);
   {
-    const S = SCHEUNE, d = 0.3, hw = 9, y0 = hoehe(S.x, S.z) - 1;
-    const g = new THREE.Group();
-    const wand = (b, t, x, z, h = hw, y = h / 2) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(b, h, t), holz);
-      m.position.set(x, y, z);
-      m.castShadow = m.receiveShadow = true;
-      g.add(m);
-      hindernisse.push({ art: 'box', x0: S.x + x - b / 2, x1: S.x + x + b / 2, z0: S.z + z - t / 2, z1: S.z + z + t / 2 });
-    };
-    wand(S.bx, d, 0, -S.bz / 2);                       // Nordwand
-    wand(S.bx, d, 0, S.bz / 2);                        // Südwand
-    wand(d, S.bz, -S.bx / 2, 0);                       // Westwand
-    const seite = (S.bz - S.tor) / 2;
-    wand(d, seite, S.bx / 2, -S.tor / 2 - seite / 2);  // Ostwand links und rechts vom Tor
-    wand(d, seite, S.bx / 2, S.tor / 2 + seite / 2);
-    const sturz = new THREE.Mesh(new THREE.BoxGeometry(d, 2.5, S.tor), holz);   // über dem Tor
-    sturz.position.set(S.bx / 2, hw - 1.25, 0);
-    g.add(sturz);
-    const s = new THREE.Shape();
-    s.moveTo(-S.bz / 2 - 0.6, 0); s.lineTo(S.bz / 2 + 0.6, 0); s.lineTo(0, S.bz * 0.36); s.closePath();
-    const dg = new THREE.ExtrudeGeometry(s, { depth: S.bx + 1.2, bevelEnabled: false });
-    dg.translate(0, 0, -(S.bx + 1.2) / 2);
-    dg.rotateY(Math.PI / 2);
-    const dach = new THREE.Mesh(dg, blech);
-    dach.position.y = hw;
-    dach.castShadow = true;
-    g.add(dach);
-    g.position.set(S.x, y0, S.z);
-    szene.add(g);
-    // Lagerfläche innen sichtbar markieren
-    const L = SCHEUNE_LAGER;
+    const L = SCHEUNE_LAGER;   // Lagerfläche innen sichtbar markieren
     const lager = new THREE.Mesh(new THREE.PlaneGeometry(L.x1 - L.x0 - 1, L.z1 - L.z0 - 1),
       new THREE.MeshStandardMaterial({ color: 0xc9ad62, roughness: 1, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     lager.rotation.x = -Math.PI / 2;
-    lager.position.set((L.x0 + L.x1) / 2, hoehe(S.x, S.z) + 0.09, (L.z0 + L.z1) / 2);
+    lager.position.set((L.x0 + L.x1) / 2, hoehe(SCHEUNE.x, SCHEUNE.z) + 0.09, (L.z0 + L.z1) / 2);
     lager.receiveShadow = true;
     szene.add(lager);
   }
-  const schuppen = gebaeude(-34, 18, 14, 5, 9, 'flach', [8, 4.2]);   // Geräteschuppen (v1.1: bei der Anprobe ausgeblendet)
-
-  // Werkstatt-Platz vor dem Schuppen: gelber Rahmen am Boden
-  let werkstattSchild;
-  {
-    const W = WERKSTATT, y = hoehe((W.x0 + W.x1) / 2, (W.z0 + W.z1) / 2) + 0.1;
-    const gelb = new THREE.MeshStandardMaterial({ color: 0xe8b520, roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    const streifen = (b, t, x, z) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(b, t), gelb);
-      m.rotation.x = -Math.PI / 2;
-      m.position.set(x, y, z);
-      m.receiveShadow = true;
-      szene.add(m);
-    };
-    const bx = W.x1 - W.x0, bz = W.z1 - W.z0, mx = (W.x0 + W.x1) / 2, mz = (W.z0 + W.z1) / 2;
-    streifen(bx, 0.35, mx, W.z0); streifen(bx, 0.35, mx, W.z1);
-    streifen(0.35, bz, W.x0, mz); streifen(0.35, bz, W.x1, mz);
-    // Schraubenschlüssel-Schild am Schuppen
-    const c = document.createElement('canvas'); c.width = 256; c.height = 128;
-    const g2 = c.getContext('2d');
-    g2.fillStyle = '#e8b520'; g2.fillRect(0, 0, 256, 128);
-    g2.fillStyle = '#1b1e22'; g2.font = '700 54px Barlow, system-ui, sans-serif'; g2.textAlign = 'center';
-    g2.fillText('Werkstatt', 128, 84);
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    const schild = new THREE.Mesh(new THREE.PlaneGeometry(3, 1.5), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7 }));
-    schild.rotation.y = Math.PI / 2;
-    schild.position.set(-26.95, hoehe(-27, 18) + 5.3, 18);
-    szene.add(schild);
-    werkstattSchild = schild;
-  }
+  const werkstatt = baueWerkstatt(szene, hindernisse, hoehe);
+  baueDekoration(szene, hindernisse, hoehe);
+  baueSchanzen(szene, hoehe);
+  const berge = baueBerge(szene);
 
   // Bäume entlang der Ringstrasse
   const baeume = [];
@@ -334,8 +292,9 @@ export function baueWelt(szene, renderer) {
   const rnd = () => { zufall = (zufall * 9301 + 49297) % 233280; return zufall / 233280; };
   for (let x = -70; x <= 150; x += 22) {
     const a = [x + rnd() * 6, -174 - rnd() * 8], b = [x + rnd() * 6, 174 + rnd() * 8];
-    if (Math.abs(a[0] - 40) > 14) baeume.push(a);   // Abzweig zur Mühle frei
-    baeume.push(b);
+    const hof = (p, N) => Math.abs(p[0] - N.x - 4) < 30;   // Platz für die Nachbarhöfe
+    if (Math.abs(a[0] - 40) > 14 && !hof(a, NACHBARHOEFE[1])) baeume.push(a);   // Abzweig zur Mühle frei
+    if (!hof(b, NACHBARHOEFE[0])) baeume.push(b);
   }
   for (let z = -140; z <= 140; z += 24) {
     const a = [-94 - rnd() * 8, z + rnd() * 6], b = [174 + rnd() * 8, z + rnd() * 6];
@@ -350,14 +309,21 @@ export function baueWelt(szene, renderer) {
   }
   // ein paar Bäume an der Weide
   for (let z = 36; z <= 134; z += 14) baeume.push([-270 - rnd() * 6, z + rnd() * 4]);
+  // v2.0 einzelne Bäume in den Wiesen, nicht auf Wegen, Plätzen und neben Häusern
+  baeume.push(...wiesenBaeume(rnd, (x, z) => {
+    for (const [dx, dz] of [[0, 0], [7, 0], [-7, 0], [0, 7], [0, -7]]) if (untergrund(x + dx, z + dz) !== 'wiese') return false;
+    for (const o of Object.values(ORTE)) if (o.x0 !== undefined && x > o.x0 - 8 && x < o.x1 + 8 && z > o.z0 - 8 && z < o.z1 + 8) return false;
+    return HAEUSER.every(h => Math.hypot(h[0] - x, h[1] - z) > 14) && NACHBARHOEFE.every(N => Math.hypot(N.x + 4 - x, N.z - z) > 32) && Math.hypot(x - HUEGEL.x, z - HUEGEL.z) > 50 && Math.hypot(x + 136, z + 40) > 16;
+  }));
   const stamm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.32, 3.2, 7), new THREE.MeshStandardMaterial({ color: 0x5a4130, roughness: 1 }), baeume.length);
-  const krone = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.8, 1), new THREE.MeshStandardMaterial({ color: 0x3d6b2c, roughness: 1, flatShading: true }), baeume.length);
-  const m4 = new THREE.Matrix4();
+  const krone = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.8, 1), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, flatShading: true }), baeume.length);
+  const m4 = new THREE.Matrix4(), gruenton = new THREE.Color();
   baeume.forEach(([x, z], i) => {
     const y = hoehe(x, z);
     const s = 0.8 + rnd() * 0.5;
     m4.makeScale(s, s, s).setPosition(x, y + 1.6 * s, z); stamm.setMatrixAt(i, m4);
-    m4.makeScale(s, s * 1.15, s).setPosition(x, y + 4.4 * s, z); krone.setMatrixAt(i, m4);
+    m4.makeScale(s, s * (0.95 + rnd() * 0.45), s).setPosition(x, y + 4.4 * s, z); krone.setMatrixAt(i, m4);
+    krone.setColorAt(i, gruenton.setHSL(0.25 + rnd() * 0.08, 0.36 + rnd() * 0.14, 0.24 + rnd() * 0.12));
     hindernisse.push({ art: 'kreis', x, z, r: 0.6 });
   });
   stamm.castShadow = krone.castShadow = true;
@@ -386,19 +352,43 @@ export function baueWelt(szene, renderer) {
       szene.add(m);
     }
   };
+  // v2.0: alle Tafeln auf einem gemeinsamen Bild (ein Zeichenbefehl); von beiden Seiten richtig lesbar (F6)
+  const TB = 256, TH = 96, SPALTEN = 4, ZEILEN = 5, tafeln = [];
+  const tafelBild = document.createElement('canvas'); tafelBild.width = TB * SPALTEN; tafelBild.height = TH * ZEILEN;
+  const tafelTex = new THREE.CanvasTexture(tafelBild); tafelTex.colorSpace = THREE.SRGBColorSpace; tafelTex.anisotropy = 4;
+  const tafelMat = new THREE.MeshStandardMaterial({ map: tafelTex, roughness: 0.7 });
+  const tafelnZeichnen = () => {
+    const g = tafelBild.getContext('2d');
+    tafeln.forEach(({ text, farbe }, i) => {
+      const px = (i % SPALTEN) * TB, py = Math.floor(i / SPALTEN) * TH;
+      g.fillStyle = farbe; g.fillRect(px, py, TB, TH);
+      g.fillStyle = '#1b1e22'; g.font = '700 50px Barlow, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(text, px + TB / 2, py + 50, 236);
+    });
+    tafelTex.needsUpdate = true;
+  };
+  // Brett mit Vorder- und Rückseite, Ausschnitt i aus dem gemeinsamen Bild
+  const tafelBrett = (text, farbe, b, h) => {
+    const i = tafeln.push({ text, farbe }) - 1, g = new THREE.Group();
+    const u0 = (i % SPALTEN) / SPALTEN, v1 = 1 - Math.floor(i / SPALTEN) / ZEILEN;
+    for (const s of [1, -1]) {
+      const geo = new THREE.PlaneGeometry(b, h), uv = geo.attributes.uv;
+      for (let k = 0; k < uv.count; k++) uv.setXY(k, u0 + uv.getX(k) / SPALTEN, v1 - (1 - uv.getY(k)) / ZEILEN);
+      const m = new THREE.Mesh(geo, tafelMat);
+      m.position.z = s * 0.08; if (s < 0) m.rotation.y = Math.PI;
+      g.add(m);
+    }
+    return g;
+  };
   const tafel = (text, x, z, farbe = '#e8b520', rotY = 0, hoeheM = 2.6) => {
-    const c = document.createElement('canvas'); c.width = 256; c.height = 96;
-    const g = c.getContext('2d');
-    g.fillStyle = farbe; g.fillRect(0, 0, 256, 96);
-    g.fillStyle = '#1b1e22'; g.font = '700 46px Barlow, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillText(text, 128, 50, 240);
-    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
     const t = new THREE.Group();
-    const brett = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.9), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.7, side: THREE.DoubleSide }));
+    const brett = tafelBrett(text, farbe, 2.4, 0.9);
     brett.position.y = hoeheM;
+    const kante = new THREE.Mesh(new THREE.BoxGeometry(2.44, 0.94, 0.14), new THREE.MeshStandardMaterial({ color: 0x3a3f45 }));
+    kante.position.y = hoeheM;
     const pfosten = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, hoeheM, 6), new THREE.MeshStandardMaterial({ color: 0x6b5a45 }));
     pfosten.position.y = hoeheM / 2;
-    t.add(brett, pfosten);
+    t.add(brett, kante, pfosten);
     t.position.set(x, hoehe(x, z), z);
     t.rotation.y = rotY;
     szene.add(t);
@@ -414,22 +404,8 @@ export function baueWelt(szene, renderer) {
   bodenRahmen(O.wasserstelle, 0x3d7fd9);
   bodenRahmen(O.traenke, 0x3d7fd9);
 
-  // Tankstelle: Dach auf vier Stützen, Zapfsäule
-  {
-    const T0 = O.tankstelle, mx = (T0.x0 + T0.x1) / 2, mz = (T0.z0 + T0.z1) / 2, y = hoehe(mx, mz);
-    const stahl = new THREE.MeshStandardMaterial({ color: 0xd5d8dc, roughness: 0.5, metalness: 0.3 });
-    const dach = new THREE.Mesh(new THREE.BoxGeometry(11, 0.3, 9), new THREE.MeshStandardMaterial({ color: 0x3d7fd9, roughness: 0.6 }));
-    dach.position.set(mx, y + 5.2, mz); dach.castShadow = true; szene.add(dach);
-    for (const [dx, dz] of [[-5, -4], [5, -4], [-5, 4], [5, 4]]) {
-      const s = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 5.2, 8), stahl);
-      s.position.set(mx + dx, y + 2.6, mz + dz); szene.add(s);
-      hindernisse.push({ art: 'kreis', x: mx + dx, z: mz + dz, r: 0.3 });
-    }
-    const saeule = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.9, 0.6), new THREE.MeshStandardMaterial({ color: 0xe5483b, roughness: 0.5 }));
-    saeule.position.set(T0.x1 + 1, y + 0.95, mz); saeule.castShadow = true; szene.add(saeule);
-    hindernisse.push({ art: 'kreis', x: T0.x1 + 1, z: mz, r: 0.6 });
-    tafel('Diesel', T0.x1 + 1.2, T0.z1 + 0.5, '#e5483b', Math.PI / 2, 3);
-  }
+  baueTankstelle(szene, hindernisse, hoehe, O.tankstelle, tafelBrett);
+  hindernisse.push(...bauePark(szene, hoehe, tafelBrett));
   // Stall (Tor nach Osten) und Mühle
   gebaeude(O.stall.x0 - 7, (O.stall.z0 + O.stall.z1) / 2, 14, 4.5, 11, 'giebel', [4.5, 3.5]);
   tafel('Stall', O.stall.x0 + 1, O.stall.z0 - 1.5, '#e8b520', Math.PI / 2);
@@ -509,8 +485,8 @@ export function baueWelt(szene, renderer) {
     const R = O.rundkurs.start;
     const weiss = new THREE.MeshStandardMaterial({ color: 0xf4f4f2, roughness: 0.5 });
     for (const dz of [-5.5, 5.5]) {
-      const p = new THREE.Mesh(new THREE.BoxGeometry(0.4, 5, 0.4), weiss);
-      p.position.set(R.x, hoehe(R.x, R.z + dz) + 2.5, R.z + dz); szene.add(p);
+      const p = new THREE.Mesh(new THREE.BoxGeometry(0.4, 7.4, 0.4), weiss);   // v2.0: Durchfahrt 5,7 m für den Monstertraktor
+      p.position.set(R.x, hoehe(R.x, R.z + dz) + 3.7, R.z + dz); szene.add(p);
       hindernisse.push({ art: 'kreis', x: R.x, z: R.z + dz, r: 0.4 });
     }
     const c = document.createElement('canvas'); c.width = 512; c.height = 96;
@@ -520,8 +496,11 @@ export function baueWelt(szene, renderer) {
     g.fillStyle = '#fff'; g.font = '700 50px Barlow, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillText('Start / Ziel', 256, 50);
     const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
-    const band = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 2.1), new THREE.MeshStandardMaterial({ map: tex, side: THREE.DoubleSide }));
-    band.position.set(R.x, hoehe(R.x, R.z) + 5, R.z); band.rotation.y = Math.PI / 2; szene.add(band);
+    const bandMat = new THREE.MeshStandardMaterial({ map: tex });
+    for (const s of [1, -1]) {   // zwei Seiten, beide richtig lesbar (F6)
+      const band = new THREE.Mesh(new THREE.PlaneGeometry(11.4, 2.1), bandMat);
+      band.position.set(R.x + s * 0.03, hoehe(R.x, R.z) + 6.8, R.z); band.rotation.y = s * Math.PI / 2; szene.add(band);
+    }
     // Ziellinie am Boden
     const linie = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 8), new THREE.MeshStandardMaterial({ color: 0xf4f4f2, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }));
     linie.rotation.x = -Math.PI / 2; linie.position.set(R.x, hoehe(R.x, R.z) + 0.12, R.z); szene.add(linie);
@@ -530,5 +509,15 @@ export function baueWelt(szene, renderer) {
   // Weltgrenze (Rechteck)
   hindernisse.push({ art: 'grenze', ...GRENZE });
 
-  return { hindernisse, licht, gatter, flaeche, versatzMat, schuppen: [schuppen, werkstattSchild] };
+  tafelnZeichnen();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(tafelnZeichnen);
+
+  // v2.0: feste Teile zusammenfassen (Himmel, Licht, Bäume, Berge, Gatter und Teile, die ausgeblendet werden, bleiben einzeln)
+  const einzeln = new Set([himmel, gatter.gruppe, berge, scheune.oben, ...werkstatt.teile]);
+  zusammenfassen(szene, szene.children.filter(o => !vorher.has(o) && !einzeln.has(o) && !o.isLight && !o.isInstancedMesh && o !== licht.target));
+
+  return { hindernisse, licht, gatter, flaeche, versatzMat, halle: werkstatt.teile, schritt: werkstatt.schritt,
+    // Dächer, die in der Aussenansicht stören, wenn der Traktor darunter steht
+    daecher: [{ teile: werkstatt.oben, x0: HALLE.x0, x1: HALLE.x1 + 3, z0: HALLE.z0, z1: HALLE.z1 },
+      { teile: [scheune.oben], x0: SCHEUNE.x - SCHEUNE.bx / 2, x1: SCHEUNE.x + SCHEUNE.bx / 2 + 3, z0: SCHEUNE.z - SCHEUNE.bz / 2, z1: SCHEUNE.z + SCHEUNE.bz / 2 }] };
 }

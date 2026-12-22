@@ -167,6 +167,9 @@ export class Ton {
     });
   }
 
+  // v2.0 Landung nach einem Sprung: dumpfer Schlag
+  landung(w) { this.toene([[95, 0, 0.35, Math.min(0.5, 0.15 + w * 0.06), 'sine', 42], [60, 0.03, 0.3, 0.2, 'triangle', 35]]); }
+
   anstoss() {
     if (!this.ctx) return;
     const s = this.ctx.createBufferSource();

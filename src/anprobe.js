@@ -1,4 +1,4 @@
-// v1.1 „Erst ansehen, dann kaufen“ (PLAN 18.12.2026): drehbare Kamera um den Traktor für die Anprobe im Hof-Laden.
+// v1.1 „Erst ansehen, dann kaufen“ (PLAN 18.12.2026): drehbare Kamera um den Traktor für die Anprobe in der Werkstatt.
 // Kreist langsam von selbst; Ziehen mit dem Finger dreht und neigt, zwei Finger oder Mausrad zoomen.
 import * as THREE from 'three';
 

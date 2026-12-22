@@ -43,7 +43,10 @@ export function ladeVerzeichnis(test) {
   v.einstellungen = {
     laut: typeof e.laut === 'number' && isFinite(e.laut) ? Math.max(0, Math.min(1, e.laut)) : 0.9,
     tonAn: e.tonAn !== false,
-    links: e.links === true
+    links: e.links === true,
+    tipp: Number.isInteger(e.tipp) && e.tipp >= 0 && e.tipp < 50 ? e.tipp : 0,   // v2.0 zuletzt gezeigter Tipp
+    verkehr: e.verkehr !== false,   // v2.0 Autos auf der Ringstrasse
+    sparsam: e.sparsam === true   // v2.0 Grafik „Hoch / Sparsam“
   };
   return v;
 }

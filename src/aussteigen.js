@@ -34,8 +34,9 @@ export class Fuss {
     this.kamera.add(this.kanister);
     this.baueJoystick();
     this.baueBlick();
-    window.addEventListener('keydown', e => { this.tasten[e.key.toLowerCase()] = true; });
+    window.addEventListener('keydown', e => { if (this.aktiv) this.tasten[e.key.toLowerCase()] = true; });
     window.addEventListener('keyup', e => { this.tasten[e.key.toLowerCase()] = false; });
+    window.addEventListener('blur', () => this.leeren());   // v2.0 F8
   }
 
   baueJoystick() {
@@ -54,7 +55,7 @@ export class Fuss {
     const los = e => { if (e.pointerId === aktiv) { aktiv = null; this.stick = { x: 0, y: 0 }; knauf.style.transform = ''; } };
     el.addEventListener('pointerup', los);
     el.addEventListener('pointercancel', los);
-    this.leeren = () => { aktiv = null; this.stick = { x: 0, y: 0 }; knauf.style.transform = ''; };
+    this.leeren = () => { aktiv = null; this.tasten = {}; this.stick = { x: 0, y: 0 }; knauf.style.transform = ''; };
   }
 
   baueBlick() {
@@ -97,8 +98,9 @@ export class Fuss {
       const s = Math.sin(this.gier), c = Math.cos(this.gier);
       const tempo = this.renn && !this.kanister.visible ? RENNEN : TEMPO;
       const dx = (-s * -vy + c * vx) * tempo * dt, dz = (-c * -vy - s * vx) * tempo * dt;
-      if (!this.trifft(this.x + dx, this.z, R)) this.x += dx;
-      if (!this.trifft(this.x, this.z + dz, R)) this.z += dz;
+      const hoch = (x, z) => this.hoehe(x, z) - this.hoehe(this.x, this.z) > 0.5;   // v2.0: Schanze von hinten = Wand
+      if (!this.trifft(this.x + dx, this.z, R) && !hoch(this.x + dx, this.z)) this.x += dx;
+      if (!this.trifft(this.x, this.z + dz, R) && !hoch(this.x, this.z + dz)) this.z += dz;
     }
     this.kamera.position.set(this.x, this.hoehe(this.x, this.z) + AUGE, this.z);
     this.kamera.rotation.set(this.nick, this.gier, 0, 'YXZ');

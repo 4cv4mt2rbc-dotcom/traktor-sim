@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { box as rundBox } from './form.js';
 
 const KNICK_MAX = 1.15;                               // ca. 66 Grad
-export const KUPPLUNG = new THREE.Vector3(0, 0.62, 0.95);   // am Traktor
+export const KUPPLUNG = new THREE.Vector3(0, 0.62, 0.95);   // am Traktor; v2.0: je Traktorgrösse von main gesetzt
 const ANKUPPELN_ABSTAND = 1.0;
 const BALLEN_R = 0.75;
 const RAD_R = 0.46;
@@ -254,9 +254,12 @@ export class Anhaenger {
     const m = this.modelle[this.art];
     if (!m) return;
     const a = this.auge();
-    const ha = this.hoehe(this.x, this.z);
+    // v2.0 Spielgelände (springt, von main gesetzt): Achse sinkt nur begrenzt schnell, Deichsel bleibt an der Kupplung
+    let ha = this.hoehe(this.x, this.z), hd = this.hoehe(a.x, a.z);
+    if (this.springt && this.angekuppelt) { ha = Math.max(ha, (this.ya ?? ha) - 0.09); hd = this.kupplungWelt.y - KUPPLUNG.y; }
+    this.ya = ha;
     m.gruppe.position.set(this.x, ha, this.z);
-    m.gruppe.rotation.set(Math.atan2(this.hoehe(a.x, a.z) - ha, this.daten.laenge), this.richtung, 0);
+    m.gruppe.rotation.set(Math.atan2(hd - ha, this.daten.laenge), this.richtung, 0);
     // Räder drehen nach gefahrenem Weg (vorwärts = Richtung Deichsel)
     const weg = (this.x - this.px) * -Math.sin(this.richtung) + (this.z - this.pz) * -Math.cos(this.richtung);
     for (const r of m.raeder) r.rotation.x -= weg / RAD_R;
@@ -312,17 +315,18 @@ export class Anhaenger {
   // Freier Platz für einen Ballen an der Welt-Position p (Aufladen mit der Gabel)
   // Über der Ladefläche zählt der nächste freie Platz (bis 2,6 m), damit man nicht genau zielen muss;
   // obere (gestapelte) Plätze erst, wenn alle unteren belegt sind (v1.0-Fehlerbehebung Langholz)
-  freierPlatz(p) {
+  // v2.0: Höhe bis 2,3 m darüber, damit es auch mit ganz angehobener Gabel klappt
+  freierPlatz(p, weit = 2.6) {
     if (!this.art || this.kippen > 0) return null;
     const w = new THREE.Vector3();
     const unten = this.plaetze.filter(pl => !(pl.y > 0));
     const untenVoll = unten.every(pl => pl.ballen);
-    let best = null, bd = 2.6;
+    let best = null, bd = weit;
     for (const pl of this.plaetze) {
       if (pl.ballen || (pl.y > 0 && !untenVoll)) continue;
       pl.halter.getWorldPosition(w);
       const d = Math.hypot(w.x - p.x, w.z - p.z);
-      if (d < bd && p.y > w.y - 0.35 && p.y < w.y + 1.6) { bd = d; best = pl; }
+      if (d < bd && p.y > w.y - 0.35 && p.y < w.y + 2.3) { bd = d; best = pl; }
     }
     return best;
   }

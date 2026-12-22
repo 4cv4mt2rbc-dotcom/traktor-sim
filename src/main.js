@@ -1,21 +1,29 @@
 // Start, Spielschleife, Zustände, Profile, Aufgaben, Anhänger, Spiegel, Münzen, Punkte, Erfolge, Schaden, Tank,
-// Reparatur, Hof-Laden, Aussteigen, Einstellungen, Einführung, Speichern
+// Reparatur, Werkstatt, Aussteigen, Einstellungen, Einführung, Speichern
 // v1.0: PLAN Entscheidungen 16.12.2026 „v1.0 …“
 import * as THREE from 'three';
 import { T } from './texte.js';
-import { baueWelt, hoehe, untergrund, START, WERKSTATT, ORTE, imBereich } from './welt.js';
-import { baueTraktor, Fahrzeug, zeigeSchaden, zeigeTuning, setzeLack, setzeAuspuff, laderSchild, UEBER } from './traktor.js';
-import { Gestalten, GRUNDFARBEN, AUSPUFF, TEXT, PALETTE_MAX, textFilter, farbeOk, zeichneText, ladeBild } from './gestalten.js';
+import { baueWelt, hoehe, untergrund, START, WERKSTATT, HALLE, ORTE, SCHEUNE_LAGER, imBereich, imSpiel, BAHN } from './welt.js';
+import { baueTraktor, Fahrzeug, TRAKTOREN, setzeGroesse, zeigeSchaden, zeigeTuning, setzeFarben, setzeAuspuff, laderSchild, UEBER } from './traktor.js';
+import { Gestalten, PALETTE_MAX, TEILE, EMBLEM_FORMEN, pruefeText, farbeOk, zeichneText, ladeBild, emblemStellen } from './gestalten.js';
 import { Getriebe } from './getriebe.js';
 import { Steuerung } from './steuerung.js';
 import { Ton } from './ton.js';
 import { Lader } from './lader.js';
-import { Anhaenger } from './anhaenger.js';
+import { Anhaenger, KUPPLUNG } from './anhaenger.js';
 import { Spiegel } from './spiegel.js';
 import { Fuss } from './aussteigen.js';
 import { Anprobe } from './anprobe.js';
-import { LACKE, TUNING, TUNING_PREISE, TUNING_JE_STUFE, DROSSEL, tuningSumme, baueLaden } from './laden.js';
-import { GERAETE, lackPreis, miete, PUNKTE, ERFOLGE, rangVon, rangInfo, rangName, tankKosten, DIESEL, KANISTER, START_MUENZEN, RAENGE, schwelle } from './wirtschaft.js';
+import { Cockpit } from './cockpit.js';
+import { Motorraum } from './motorraum.js';
+import { LACKE, TUNING, TUNING_PREISE, TUNING_JE_STUFE, DROSSEL, AUSPUFF, tuningSumme, tuningWert, baueLaden } from './laden.js';
+import { Bilder } from './bilder.js';
+import { Verstecke, VERSTECKE, VERSTECK_ANZAHL } from './verstecke.js';
+import { Verkehr } from './verkehr.js';
+import { Karte, KARTEN_ORTE, route, laenge, naechster } from './karte.js';
+import { TIPPS, NEU } from './tipps.js';
+import { Kabine, EBENE_AUSSEN } from './kabine.js';
+import { GERAETE, ZUSATZ, kaufKredit, tilge, eintausch, miete, PUNKTE, ERFOLGE, rangVon, rangInfo, rangName, tankKosten, DIESEL, KANISTER, START_MUENZEN, FASSUNG, WILLKOMMEN_MUENZEN, RAENGE, schwelle, WEGE } from './wirtschaft.js';
 import { Aufgaben, AUFGABEN } from './aufgaben.js';
 import { ladeVerzeichnis, speichereVerzeichnis, neuesProfil, loescheProfil, ladeProfil, speichereProfil, nameOk, MAX_PROFILE } from './speicher.js';
 
@@ -29,39 +37,51 @@ $('hilfe').innerHTML = '';
 T.hilfe.forEach(s => { const li = document.createElement('li'); li.textContent = s; $('hilfe').appendChild(li); });
 
 // Version (einzige Quelle: version.json)
-fetch('version.json').then(r => r.json()).then(j => { $('version').textContent = j.version; }).catch(() => { $('version').textContent = '?'; });
+// v2.0: steht auch auf dem Schild am Frontlader
+let schildText = () => {}, version = '';
+fetch('version.json').then(r => r.json()).then(j => { version = $('version').textContent = j.version; schildText(T.schildVersion(j.version)); })
+  .catch(() => { $('version').textContent = '?'; schildText(T.titel); });
 
 // ---- Profile und Spielstand (im Gerät gespeichert, Werte geprüft) ----
 const verz = ladeVerzeichnis(TEST);
 const profilId = verz.aktiv;
 const zahl = (v, min, max, d) => (typeof v === 'number' && isFinite(v) ? Math.max(min, Math.min(max, v)) : d);
 
+// v2.0 Bilanz: Einnahmen und Ausgaben je Art
+const BUCH = ['lohn', 'erfolge', 'verstecke', 'codes', 'geschenk', 'verkauf', 'geliehen', 'werkstatt', 'gestalten', 'reparatur', 'diesel', 'miete', 'rueckzahlung'];
 function baueStand(roh) {
   const st = {
     muenzen: Math.round(zahl(roh.muenzen, 0, 1e6, 0)),
     schaden: Math.round(zahl(roh.schaden, 0, 5, 0)),
     verlust: Math.round(zahl(roh.verlust, 0, UEBER.maxVerlust, 0) * 10) / 10,
-    lacke: Array.isArray(roh.lacke) ? ['rot', ...roh.lacke.filter(l => LACKE[l] && l !== 'rot')] : ['rot'],
-    lack: 'rot',
+    lack: LACKE[roh.lack] ? roh.lack : 'rot',   // v2.0: alle Lackierungen gratis
     geraete: {},
     auftraege: Math.round(zahl(roh.auftraege, 0, 1e6, 0)),
-    // Gestalten v1.0 (alte Spraydosen entfallen, Rot und Gelb bleiben, PLAN 16.12.2026)
-    farben: ['weiss', 'schwarz', ...(Array.isArray(roh.farben) ? roh.farben.filter(f => GRUNDFARBEN[f]) : [])],
+    // Gestalten v2.0: eigene Farben je Teil (null = Lackierung), Zusatzwerkzeug, Emblem, Text
+    teile: Object.fromEntries(TEILE.map(t => [t, roh.teile && farbeOk(roh.teile[t]) ? roh.teile[t] : null])),
+    zusatz: Object.fromEntries(Object.keys(ZUSATZ).map(z => [z, !!(roh.zusatz && roh.zusatz[z] === true)])),
+    emblem: { form: roh.emblem && EMBLEM_FORMEN.includes(roh.emblem.form) ? roh.emblem.form : 'rund', grund: roh.emblem && farbeOk(roh.emblem.grund) ? roh.emblem.grund : null },
     palette: Array.isArray(roh.palette) ? roh.palette.filter(farbeOk).slice(0, PALETTE_MAX) : [],
-    misch: Math.round(zahl(roh.misch, 0, 3, 0)),
-    pinsel: { klein: false, gross: false, schablonen: false },
-    text: { stufe: 0, inhalt: '', schrift: 0, farbe: 0, umriss: false, schatten: false },
+    text: pruefeText(roh.text),
     auspuffe: ['standard', ...(Array.isArray(roh.auspuffe) ? roh.auspuffe.filter(a => AUSPUFF[a] && a !== 'standard') : [])],
     auspuff: 'standard',
     spray: {},
     tuning: Object.fromEntries(Object.keys(TUNING).map(k => [k, Math.round(zahl(roh.tuning && roh.tuning[k], 0, TUNING_PREISE.length, 0))])),
+    traktor: TRAKTOREN[roh.traktor] ? roh.traktor : 'hof',   // v2.0 Traktorgrösse
     drossel: roh.drossel === true,
+    kredit: { kauf: Math.round(zahl(roh.kredit && roh.kredit.kauf, 0, 1000, 0)), reparatur: Math.round(zahl(roh.kredit && roh.kredit.reparatur, 0, 1000, 0)) },   // v2.0 offene Schuld
+    buch: Object.fromEntries(BUCH.map(k => [k, Math.round(zahl(roh.buch && roh.buch[k], -1e7, 1e7, 0))])),   // v2.0 Bilanz: Summe je Art
     drosselWert: 0,
     code: { tag: '', ok: 0, fehl: 0 },
     // v1.0
     punkte: Math.round(zahl(roh.punkte, -1e6, 1e8, 0)),
     erfolge: {},
-    aufgaben: { erledigt: {}, letzte: [], zuletzt: '', best: null },
+    verstecke: Object.fromEntries(Object.keys(VERSTECKE).filter(k => roh.verstecke && roh.verstecke[k] === true).map(k => [k, true])),   // v2.0
+    fassung: Math.round(zahl(roh.fassung, 0, FASSUNG, 0)),
+    willkommen: roh.willkommen === true,   // Hinweis auf den Willkommensbonus noch zeigen
+    aufgaben: { erledigt: {}, erst: {}, letzte: [], zuletzt: '', best: null, wege: {} },   // erst: Erstbonus seit v2.0 erhalten
+    sprung: Math.round(zahl(roh.sprung, 0, 200, 0) * 10) / 10,   // v2.0 Bestweite im Spielgelände (m)
+    runde: Math.round(zahl(roh.runde, 0, 3600, 0) * 10) / 10,    // v2.0 beste Runde im Funpark (s), 0 = noch keine
     tank: zahl(roh.tank, 0, 1, 1),
     kanister: roh.kanister === true,   // v1.2: Kanister Diesel in der Hand (zu Fuss)
     einfuehrung: roh.einfuehrung === true || (roh.einfuehrung === undefined && Math.round(zahl(roh.auftraege, 0, 1e6, 0)) > 0)
@@ -72,41 +92,41 @@ function baueStand(roh) {
   }
   // Geräte: v1.0 Objekt; v0.3–v0.5 einzelne Felder schaufel/kipper
   for (const id of Object.keys(GERAETE)) st.geraete[id] = !!((roh.geraete && roh.geraete[id] === true) || roh[id] === true);
-  st.farben = [...new Set(st.farben)];
   st.auspuffe = [...new Set(st.auspuffe)];
   if (st.auspuffe.includes(roh.auspuff)) st.auspuff = roh.auspuff;
-  if (roh.pinsel && typeof roh.pinsel === 'object') for (const k of Object.keys(st.pinsel)) st.pinsel[k] = roh.pinsel[k] === true;
-  if (roh.text && typeof roh.text === 'object') {
-    const t = roh.text;
-    st.text.stufe = Math.round(zahl(t.stufe, 0, 4, t.frei === true ? 1 : 0));   // v0.4 „frei“ = Stufe 1
-    st.text.inhalt = textFilter(t.inhalt);
-    st.text.schrift = Math.round(zahl(t.schrift, 0, TEXT.schriften.length - 1, 0));
-    st.text.farbe = Math.round(zahl(t.farbe, 0, TEXT.farben.length - 1, 0));
-    st.text.umriss = t.umriss === true; st.text.schatten = t.schatten === true;
-  }
+  // Käufe aus v1.x übernehmen: Pinsel, Schablonen, Mischstufen, Textstufen
+  if (roh.pinsel && typeof roh.pinsel === 'object') for (const k of ['klein', 'gross', 'schablonen']) if (roh.pinsel[k] === true) st.zusatz[k] = true;
+  for (let i = 1; i <= zahl(roh.misch, 0, 3, 0); i++) st.zusatz['misch' + i] = true;
+  if (roh.text && typeof roh.text === 'object') ['textFarbig', 'schriften', 'umriss'].forEach((z, i) => { if (roh.text.stufe >= i + 2) st.zusatz[z] = true; });
   if (roh.spray && typeof roh.spray === 'object') {
-    for (const k of ['oben', 'links', 'rechts']) {
+    for (const k of ['oben', 'links', 'rechts', 'emblem']) {
       const d = roh.spray[k];
       if (typeof d === 'string' && d.startsWith('data:image/png;base64,') && d.length < 1.5e6) st.spray[k] = d;
     }
   }
-  if (st.lacke.includes(roh.lack)) st.lack = roh.lack;
   if (roh.erfolge && typeof roh.erfolge === 'object') for (const k of Object.keys(ERFOLGE)) if (roh.erfolge[k] === true) st.erfolge[k] = true;
   const a = roh.aufgaben;
   if (a && typeof a === 'object') {
     if (a.erledigt && typeof a.erledigt === 'object') for (const k of Object.keys(AUFGABEN)) { const n = Math.round(zahl(a.erledigt[k], 0, 1e6, 0)); if (n) st.aufgaben.erledigt[k] = n; }
+    if (a.erst && typeof a.erst === 'object') for (const k of Object.keys(AUFGABEN)) if (a.erst[k] === true) st.aufgaben.erst[k] = true;
+    if (a.wege && typeof a.wege === 'object') for (const k of WEGE) if (a.wege[k] === true) st.aufgaben.wege[k] = true;   // v2.0 Lösungswege Ballen
     if (Array.isArray(a.letzte)) st.aufgaben.letzte = a.letzte.filter(k => AUFGABEN[k]).slice(-5);
     if (AUFGABEN[a.zuletzt]) st.aufgaben.zuletzt = a.zuletzt;
     if (a.best && typeof a.best.t === 'number' && isFinite(a.best.t) && a.best.t > 10) st.aufgaben.best = { t: a.best.t, kmh: Math.round(zahl(a.best.kmh, 0, 200, 40)) };
   } else if (st.auftraege > 0) st.aufgaben.erledigt.ballen = st.auftraege;   // v0.5: Aufträge waren Ballen
   return st;
 }
-const stand = baueStand(ladeProfil(profilId, TEST) || {});
+const roherStand = ladeProfil(profilId, TEST);
+const stand = baueStand(roherStand || {});
 let speicherOk = true;
+// v2.0 Willkommensbonus: einmal je Profil aus v1.x; der Erstbonus ist dort noch offen (stand.aufgaben.erst ist leer)
+if (stand.fassung < FASSUNG) {
+  stand.fassung = FASSUNG;
+  if (roherStand) { stand.muenzen += WILLKOMMEN_MUENZEN; stand.buch.geschenk += WILLKOMMEN_MUENZEN; stand.willkommen = true; speicherOk = speichereProfil(profilId, stand, TEST); }
+}
 
 // Renderer: Pixelverhältnis höchstens 1,5 (PLAN Abschnitt 3)
 const renderer = new THREE.WebGLRenderer({ canvas: $('bild'), antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -118,16 +138,42 @@ const kamera = new THREE.PerspectiveCamera(68, 1, 0.05, 5000);
 const welt = baueWelt(szene, renderer);
 const { hindernisse, licht, gatter } = welt;
 const traktor = baueTraktor(LACKE[stand.lack].lack);
-setzeLack(traktor, LACKE[stand.lack]);
+setzeFarben(traktor, LACKE[stand.lack], stand.teile);
 traktor.kopf.add(kamera);
 const spiegel = new Spiegel(renderer, szene, traktor.gruppe, kamera);   // vor dem ersten Positionieren bauen
 szene.add(traktor.gruppe);
-const lader = new Lader(traktor.gruppe, traktor.lackMat);
-laderSchild(lader.schwinge, lader.rohrZ);
+const lader = new Lader(traktor.gruppe, traktor.lackMat, traktor.rumpf);
+lader.schild = new THREE.Group();   // Schild wandert mit dem Querrohr
+lader.schwinge.add(lader.schild);
+schildText = laderSchild(lader.schild, 0);
 const anhaenger = new Anhaenger(szene, hoehe, hindernisse);
 
+// v2.0 Grafik: „Sparsam“ für ältere Geräte = weniger Bildpunkte, keine Schatten, Spiegel seltener
+function grafikAnwenden() {
+  const sparsam = verz.einstellungen.sparsam;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, sparsam ? 1 : 1.5));
+  licht.castShadow = !sparsam;
+  spiegel.pause = sparsam ? 3 : 1;
+}
+grafikAnwenden();
+
 const getriebe = new Getriebe();
-const fz = new Fahrzeug({ hoehe, untergrund });
+const fz = new Fahrzeug({ hoehe, untergrund, imSpiel });
+const cockpit = new Cockpit(traktor.rumpf), motorraum = new Motorraum(traktor.rumpf, traktor.lackMat), kabine = new Kabine(traktor);
+// v2.0 Traktorgrösse überall setzen: Modell, Lader, Spiegel, Kupplung, Fahrmodell (danach lage() aufrufen)
+function groesseAnwenden(id) {
+  const m = TRAKTOREN[id].masse;
+  setzeGroesse(traktor, m);
+  lader.setzeMasse(m);
+  spiegel.setzeMasse(m);
+  cockpit.setze(id);
+  motorraum.setze(id);
+  kabine.setze(id);
+  KUPPLUNG.copy(m.kupplung);
+  fz.masse = m;
+  zeigeTuning(traktor, stand.tuning);
+}
+groesseAnwenden(stand.traktor);
 fz.verlust = stand.verlust;
 fz.tank = stand.tank;
 const ton = new Ton();
@@ -140,8 +186,11 @@ document.body.classList.toggle('links', verz.einstellungen.links);
 
 // Aufgaben (Kontext für die einzelnen Aufgaben)
 const spitze = new THREE.Vector3();
-const ctx = { szene, hindernisse, welt, fz, lader, anhaenger, getriebe, gatter, ton, stand, spitze, gekippt: false, melde: (t, s) => melde(t, s) };
+const ctx = { szene, hindernisse, welt, fz, lader, anhaenger, getriebe, gatter, ton, stand, spitze, gekippt: false, melde: (t, s) => melde(t, s),
+  ertrag: () => TRAKTOREN[stand.traktor].ertrag + tuningSumme(stand.tuning) * TUNING_JE_STUFE.ertrag };
 const aufgaben = new Aufgaben(ctx);
+const verstecke = new Verstecke(szene, hoehe, hindernisse, stand.verstecke);
+const verkehr = new Verkehr(szene, hoehe, hindernisse);
 
 // Schaden überall zeigen: Modell, Spiegel, Fahrmodell (v0.5)
 function schadenZeigen() {
@@ -157,9 +206,12 @@ function tuningAnwenden() {
   fz.drossel = stand.drossel ? stand.drosselWert : 0;
   zeigeTuning(traktor, t);
 }
+// v2.0 Farben zeigen: gespeicherte oder probehalber eine Lackierung
+function farbenZeigen(lack, teile = stand.teile) { setzeFarben(traktor, LACKE[lack || stand.lack], teile); schadenZeigen(); }
 schadenZeigen();
 tuningAnwenden();
 setzeAuspuff(traktor, stand.auspuff);
+emblemStellen(traktor.flaechen.emblem, stand.emblem);
 for (const [k, d] of Object.entries(stand.spray)) ladeBild(traktor.flaechen[k], d);
 zeichneText(traktor.textLeinwand, stand.text);
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => zeichneText(traktor.textLeinwand, stand.text));
@@ -170,15 +222,16 @@ let kameraArt = 'kabine';   // kabine | aussen
 const aussenZiel = new THREE.Vector3(), aussenPos = new THREE.Vector3(), aussenBlick = new THREE.Vector3();
 let aussenNeu = true;
 function aussenSchritt(dt) {
-  const abstand = anhaenger.art && anhaenger.angekuppelt ? 13 : 9;
+  const abstand = anhaenger.art && anhaenger.angekuppelt ? 13 : 9, gr = fz.masse.s, weit = abstand * gr;
   const r = fz.richtung + steuerung.blick.gier * 2.2;   // Wischen dreht um den Traktor
-  const hoeheK = 4.2 + steuerung.blick.nick * 6;
-  aussenZiel.set(fz.x + Math.sin(r) * abstand, 0, fz.z + Math.cos(r) * abstand);
-  aussenZiel.y = Math.max(hoehe(aussenZiel.x, aussenZiel.z) + 1.2, hoehe(fz.x, fz.z) + hoeheK);
+  const hoeheK = 4.2 * gr + steuerung.blick.nick * 6;
+  aussenZiel.set(fz.x + Math.sin(r) * weit, 0, fz.z + Math.cos(r) * weit);
+  const boden = fz.frei ? traktor.gruppe.position.y : hoehe(fz.x, fz.z);
+  aussenZiel.y = Math.max(hoehe(aussenZiel.x, aussenZiel.z) + 1.2, boden + hoeheK);
   if (aussenNeu) { aussenPos.copy(aussenZiel); aussenNeu = false; }
   else aussenPos.lerp(aussenZiel, Math.min(1, dt * 3));
   aussen.position.copy(aussenPos);
-  aussenBlick.set(fz.x - Math.sin(fz.richtung) * 1.5, hoehe(fz.x, fz.z) + 1.6, fz.z - Math.cos(fz.richtung) * 1.5);
+  aussenBlick.set(fz.x - Math.sin(fz.richtung) * 1.5, boden + 1.6 * gr, fz.z - Math.cos(fz.richtung) * 1.5);
   aussen.lookAt(aussenBlick);
 }
 
@@ -233,6 +286,8 @@ function melde(text, schlecht) {
   meldungZeit = 2.2;
 }
 
+// v2.0: jede Bewegung im Geldbeutel läuft hier durch (Bilanz)
+function buche(art, betrag) { stand.muenzen += betrag; stand.buch[art] += betrag; }
 function zeigeMuenzen(plus) {
   $('muenzZahl').textContent = stand.muenzen;
   if (plus) { const m = $('muenzen'); m.classList.remove('plus'); void m.offsetWidth; m.classList.add('plus'); }
@@ -288,7 +343,7 @@ function erfolg(id) {
   if (!id || stand.erfolge[id] || !ERFOLGE[id]) return;
   const e = ERFOLGE[id];
   stand.erfolge[id] = true;
-  stand.muenzen += e.muenzen;
+  buche('erfolge', e.muenzen);
   zeigeMuenzen(true);
   zeigeBanner(T.erfolg(e.name, e.muenzen));
   ton.fanfare();
@@ -301,57 +356,97 @@ function inWerkstatt() { return fz.x > WERKSTATT.x0 && fz.x < WERKSTATT.x1 && fz
 const imStand = () => Math.abs(fz.v) < 0.3;
 const anTankstelle = () => imBereich(ORTE.tankstelle, fz.x, fz.z);
 
-// Hof-Laden
-function kaufe(preis) {
-  if (stand.muenzen < preis) return false;
-  stand.muenzen -= preis;
-  ton.muenze();
-  melde(T.gekauftMeldung);
-  return true;
+// ---- v2.0 Werkstatt (PLAN 22.12.2026 „v2.0 Werkstatt“ ff.) ----
+const sicht = { reiter: 'lack', ware: null, mieten: false, tuningMit: true, sicher: false };
+const bilder = new Bilder({
+  renderer, szene, traktor, lader, anhaenger,
+  vor: o => {
+    if (o.groesse) groesseAnwenden(o.groesse);
+    if (o.lack) setzeFarben(traktor, LACKE[o.lack], { ...stand.teile, rumpf: null, dach: null });
+    zeigeSchaden(traktor, 0);
+    bilder.hub = lader.hub; lader.hub = 0.12; lader.stellen();
+  },
+  nach: () => { groesseAnwenden(stand.traktor); farbenZeigen(); lader.hub = bilder.hub; lader.stellen(); lage(); }
+});
+// Bilder vom eigenen Traktor neu machen, wenn er anders aussieht
+const aussehen = () => [stand.traktor, stand.lack, ...Object.values(stand.teile), stand.auspuff, lader.werkzeug, stand.tuning.turbo > 0, bildNr].join();
+let bildNr = 0;
+function zeigeLaden() {
+  const m = $('ladenMuenzen'), schuld = stand.kredit.kauf + stand.kredit.reparatur;
+  m.textContent = T.preis(stand.muenzen);
+  if (schuld) { const k = document.createElement('small'); k.textContent = T.kreditOffen(schuld); m.appendChild(k); }
+  $('ladenZu').hidden = !!sicht.ware;
+  baueLaden($('angebot'), sicht, stand, {
+    bild: (art, id) => bilder.hole(art, id, art === 'traktor' || art === 'lack' ? aussehen() : ''),
+    reparatur: reparaturKosten, aufgaben: AUFGABEN, aktiv: !!aufgaben.aktiv, gehalten: !!(aufgaben.aktiv && aufgaben.aktiv.gehalten), tu: ladenTu
+  });
+  zeichne(0);   // die Aufnahmen haben das Spielbild überschrieben
 }
-function ladenAktion(art, id) {
-  if (art === 'tuning') {
-    const stufe = stand.tuning[id], preis = TUNING_PREISE[stufe];
-    if (preis === undefined || !kaufe(preis)) return;
-    stand.tuning[id] = stufe + 1;
-    tuningAnwenden();
-    punkte(PUNKTE.schmuck);
-  } else if (art === 'drossel') {
-    if (stand.drossel || !kaufe(DROSSEL.preis)) return;
-    stand.drossel = true;
-    stand.drosselWert = 0;
-  } else if (art === 'drosselStufe') {
-    if (!stand.drossel) return;
-    const s = DROSSEL.stufen;
-    stand.drosselWert = s[(s.indexOf(stand.drosselWert) + 1) % s.length];
-    tuningAnwenden();
-  } else if (art === 'geraet') {
-    if (stand.geraete[id] || !GERAETE[id] || !kaufe(GERAETE[id].preis)) return;
-    stand.geraete[id] = true;
-    punkte(PUNKTE.kaufGeraet);
-  } else if (art === 'lack') {
-    if (!LACKE[id] || stand.lacke.includes(id) || !kaufe(lackPreis(stand.lacke.length - 1))) return;
-    stand.lacke.push(id);
-    punkte(PUNKTE.schmuck);
-    art = 'waehlen';
+function ladenTu(was, a, b, preis) {
+  const sicher = sicht.sicher;
+  sicht.sicher = false;
+  if (was === 'reiter') { sicht.reiter = a; sicht.ware = null; }
+  else if (was === 'ware') { sicht.ware = [a, b]; sicht.mieten = false; $('laden').firstElementChild.scrollTop = 0; }
+  else if (was === 'liste') sicht.ware = null;
+  else if (was === 'mietenWahl') sicht.mieten = true;
+  else if (was === 'tuningMit') sicht.tuningMit = a;
+  else if (was === 'mieten') { sicht.ware = null; sicht.mieten = false; brettVorher = 'fahren'; aufgabeStarten(a); return; }
+  else if (was === 'ansehen') { probeStart(a, b); return; }
+  else if (was === 'gestalten') { setzeZustand('gestalten'); return; }
+  else if (was === 'drosselStufe') { const s = DROSSEL.stufen; stand.drosselWert = s[(s.indexOf(stand.drosselWert) + 1) % s.length]; tuningAnwenden(); sichern(); }
+  else if (was === 'nehmen') {
+    if (a === 'lack') { stand.lack = b; stand.teile.rumpf = stand.teile.dach = null; farbenZeigen(); }
+    else { stand.auspuff = b; setzeAuspuff(traktor, b); }
+    sichern();
+  } else if (was === 'kaufen' || was === 'leihen') {
+    // Traktor tauschen und Geld leihen: mit Rückfrage
+    if ((a === 'traktor' || was === 'leihen') && !sicher) { sicht.sicher = true; zeigeLaden(); return; }
+    kaufen(a, b, preis, was === 'leihen');
   }
-  if (art === 'waehlen' && LACKE[id] && stand.lacke.includes(id)) {
-    stand.lack = id;
-    setzeLack(traktor, LACKE[id]);
-    schadenZeigen();
-  }
-  sichern();
-  zeigeMuenzen();
   zeigeLaden();
 }
-function zeigeLaden() {
-  $('ladenMuenzen').textContent = T.preis(stand.muenzen);
-  baueLaden($('angebot'), stand, (art, id) => (art === 'ansehen' ? probeStart(id.art, id.id) : ladenAktion(art, id)));
+// Kauf aus dem Prospekt; preis: Endpreis (bei Traktoren nach dem Eintausch, auch negativ)
+function kaufen(art, id, preis, leihen) {
+  let nochmal = '';
+  if (leihen) {
+    const k = kaufKredit(stand, preis);
+    if (k.grund) return;
+    buche('geliehen', k.leihen);
+    stand.kredit.kauf = k.zurueck;
+    nochmal = T.kreditNeu(k.zurueck);
+  }
+  if (stand.muenzen < preis) return;
+  if (art === 'traktor') {
+    if (aufgaben.aktiv) return;
+    const e = eintausch(TRAKTOREN[stand.traktor].preis, reparaturKosten(), tuningWert(stand.tuning));
+    buche('verkauf', e.traktor + (sicht.tuningMit ? 0 : e.tuning));
+    buche('werkstatt', -TRAKTOREN[id].preis);
+    if (!sicht.tuningMit) for (const k of Object.keys(TUNING)) stand.tuning[k] = 0;
+    stand.traktor = id;
+    stand.schaden = 0; fz.verlust = 0;
+    groesseAnwenden(id);
+    tuningAnwenden(); schadenZeigen(); lage();
+    anhaenger.folge(traktor.gruppe, fz.richtung);
+    punkte(PUNKTE.kaufGeraet);
+    ton.fanfare();
+    nochmal = nochmal || T.neuerTraktorDa(T.traktorName[id]);
+  } else {
+    buche('werkstatt', -preis);
+    if (art === 'tuning') { stand.tuning[id]++; tuningAnwenden(); }
+    else if (art === 'drossel') { stand.drossel = true; stand.drosselWert = 0; }
+    else if (art === 'geraet') stand.geraete[id] = true;
+    else if (art === 'auspuff') { stand.auspuffe.push(id); stand.auspuff = id; setzeAuspuff(traktor, id); }
+    punkte(art === 'geraet' ? PUNKTE.kaufGeraet : PUNKTE.schmuck);
+  }
+  ton.muenze();
+  melde(nochmal || T.gekauftMeldung);
+  zeigeMuenzen();
+  sichern();
 }
 
 // ---- v1.1 „Erst ansehen, dann kaufen“ (PLAN 18.12.2026) ----
 // Die Ware wird nur probehalber am Traktor gezeigt (drehbare Kamera); gespeichert wird erst beim Kauf.
-// „Zurück“ oder „Laden verlassen“ stellt den Traktor genau wie vorher her.
+// „Zurück“ (zum Prospekt) oder „Werkstatt verlassen“ stellt den Traktor genau wie vorher her.
 const anprobe = new Anprobe($('bild'));
 let probe = null;        // { art, id, bild: true wenn am Traktor sichtbar }
 let probeVorher = null;  // { werkzeug, sand, anh }
@@ -369,7 +464,9 @@ function probeStart(art, id) {
   probeVorher = { werkzeug: lader.werkzeug, sand: !!lader.sandVoll, anh: anhaenger.art };
   hoerprobe = 0;
   let hinweis = '';
-  if (art === 'lack') { setzeLack(traktor, LACKE[id]); schadenZeigen(); probe.bild = true; }
+  if (art === 'lack') { farbenZeigen(id, { ...stand.teile, rumpf: null, dach: null }); probe.bild = true; }
+  else if (art === 'auspuff') { setzeAuspuff(traktor, id); probe.bild = true; }
+  else if (art === 'traktor') { groesseAnwenden(id); lage(); anhaenger.folge(traktor.gruppe, fz.richtung); probe.bild = true; }
   else if (art === 'tuning') { zeigeTuning(traktor, { ...stand.tuning, [id]: stand.tuning[id] + 1 }); probe.bild = true; }
   else if (art === 'geraet') {
     if (GERAETE[id].art === 'werkzeug') {
@@ -380,7 +477,7 @@ function probeStart(art, id) {
     }
   }
   setzeZustand('anprobe');
-  anprobe.start(4.5 + (anhaenger.art ? anhaenger.daten.laenge + 1 : 0));
+  anprobe.start(4.5 * fz.masse.s ** 2 + (anhaenger.art ? anhaenger.daten.laenge + 1 : 0));
   zeigeProbe(hinweis);
 }
 // Traktor wieder wie vor der Anprobe (gekaufte Teile sind dann schon im Stand bzw. in probeVorher)
@@ -388,9 +485,10 @@ function probeEnde() {
   const v = probeVorher;
   probe = null; probeVorher = null; hoerprobe = 0;
   anprobe.stop();
-  for (const m of welt.schuppen) m.visible = true;
   steuerung.blick.gier = 0; steuerung.blick.nick = 0;
-  setzeLack(traktor, LACKE[stand.lack]); schadenZeigen();
+  if (fz.masse !== TRAKTOREN[stand.traktor].masse) { groesseAnwenden(stand.traktor); lage(); anhaenger.folge(traktor.gruppe, fz.richtung); }
+  farbenZeigen();
+  setzeAuspuff(traktor, stand.auspuff);
   zeigeTuning(traktor, stand.tuning);
   if (!v) return;
   if (lader.werkzeug !== v.werkzeug) lader.setzeWerkzeug(v.werkzeug);
@@ -399,22 +497,15 @@ function probeEnde() {
 }
 function zeigeProbe(hinweis = '') {
   const { art, id } = probe, info = [];
-  let name, preis = 0, hat = false;
-  if (art === 'lack') {
-    name = LACKE[id].name; hat = stand.lacke.includes(id); preis = lackPreis(stand.lacke.length - 1);
-    info.push(hat ? T.probeLackHat : T.probeLack);
-  } else if (art === 'geraet') {
-    name = GERAETE[id].name; preis = GERAETE[id].preis;
-    info.push(T.geraetInfo[id]);
-  } else if (art === 'tuning') {
-    const s = stand.tuning[id] + 1, kmh = 40 + tuningSumme(stand.tuning) * TUNING_JE_STUFE.kmh;
-    name = T.probeStufe(TUNING[id].name, s); preis = TUNING_PREISE[s - 1];
-    info.push(T.probeTempo(kmh, kmh + TUNING_JE_STUFE.kmh));
-    if (TUNING[id].zug) info.push(T.probeZug);
+  let name;
+  if (art === 'lack') { name = LACKE[id].name; info.push(T.probeLack); }
+  else if (art === 'auspuff') { name = AUSPUFF[id].name; info.push(T.probeAuspuffInfo); }
+  else if (art === 'traktor') { name = T.traktorName[id]; info.push(T.probeTraktor); }
+  else if (art === 'geraet') { name = GERAETE[id].name; info.push(T.geraetInfo[id]); }
+  else if (art === 'tuning') {
+    const s = stand.tuning[id] + 1;
+    name = T.probeStufe(TUNING[id].name, s);
     info.push(id === 'reifen' ? T.probeReifen : id === 'turbo' && s === 1 ? T.probeTurbo : T.probeUnsichtbar);
-  } else if (art === 'drossel') {
-    name = T.drossel; preis = DROSSEL.preis;
-    info.push(T.probeDrossel);
   }
   if (hinweis) info.push(hinweis);
   $('anprobeName').textContent = name;
@@ -424,46 +515,81 @@ function zeigeProbe(hinweis = '') {
   const k = $('anprobeKnoepfe');
   k.textContent = '';
   const knopf = (text, klasse, klick, aus) => { const b = document.createElement('button'); b.className = klasse; b.textContent = text; b.disabled = !!aus; b.addEventListener('click', klick); k.appendChild(b); return b; };
-  if (hat) knopf(T.probeWaehlen, 'gross', () => { ladenAktion('waehlen', id); setzeZustand('laden'); });
-  else {
-    const ok = stand.muenzen >= preis;
-    knopf(ok ? T.probeKaufen(preis) : T.probeSparen(preis - stand.muenzen), 'gross', probeKaufen, !ok);
-  }
   if (art === 'tuning') knopf(T.probeAnhoeren, 'zweit', () => { ton.init(); hoerprobe = HOERPROBE; });
-  knopf(T.probeZurueck, 'zweit', () => setzeZustand('laden'));
+  // gekauft wird nur im Prospekt
+  knopf(T.probeZurueck, 'gross', () => setzeZustand('laden'));
   knopf(T.probeLadenZu, 'zweit', () => setzeZustand('fahren'));
-}
-function probeKaufen() {
-  const { art, id } = probe;
-  const vorher = stand.muenzen;
-  ladenAktion(art === 'lack' ? 'lack' : art, id);
-  if (stand.muenzen === vorher) return;   // nicht gekauft
-  // Gekauftes Gerät bleibt gleich am Traktor (sofern es gezeigt wurde)
-  if (art === 'geraet' && probe.bild) {
-    if (GERAETE[id].art === 'werkzeug') { probeVorher.werkzeug = id; probeVorher.sand = false; } else probeVorher.anh = id;
-  }
-  setzeZustand('laden');
 }
 // Mittelpunkt für die Kamera: Traktor, mit Anhänger etwas nach hinten
 function probeMittelpunkt() {
   const [vx, vz] = fz.vorwaerts();
-  const zurueck = anhaenger.art && anhaenger.angekuppelt ? (anhaenger.daten.laenge + 1.5) / 2 : 0.3;
-  probeMitte.set(fz.x - vx * zurueck, hoehe(fz.x, fz.z) + 1.3, fz.z - vz * zurueck);
+  const zurueck = anhaenger.art && anhaenger.angekuppelt ? (anhaenger.daten.laenge + 1.5) / 2 : -1.4 * fz.masse.s;   // ohne Anhänger: Mitte des Traktors
+  probeMitte.set(fz.x - vx * zurueck, hoehe(fz.x, fz.z) + 1.3 * fz.masse.s, fz.z - vz * zurueck);
   return probeMitte;
 }
 
 // ---- Aufgaben-Brett, Start, Abschluss ----
+// v2.0 „Aufgabe wechseln“ (PLAN 22.12.2026): Traktor bleibt stehen, Geräte und Anhänger werden am Ort angebaut.
+// Ohne Platz dahinter steht der Anhänger abgekuppelt an der nächsten freien Stelle, der Pfeil zeigt hin.
+let anhaengerHolen = false;
+function anbauen(werkzeug, anh) {
+  fz.v = 0;
+  getriebe.gang = 1;
+  lader.hub = 0; lader.kipp = 0; lader.stellen();
+  lader.setzeWerkzeug(hat(werkzeug) ? werkzeug : 'gabel');
+  lader.setzeSand(false);
+  setzeRueck(false);
+  lage();
+  // schon der richtige Anhänger: bleibt, wo er ist
+  const vorher = anh && anhaenger.art === anh ? { ...anhaenger.zustand(), an: anhaenger.angekuppelt } : null;
+  anhaenger.waehle(anh, traktor.gruppe, fz.richtung, ladeY());
+  anhaengerHolen = false;
+  if (vorher) {
+    anhaenger.setzeZustand(vorher);
+    if (!vorher.an) { anhaenger.abkuppeln(); anhaengerHolen = true; }
+  } else if (anh && kollisionAnhaenger()) {
+    anhaenger.setzeZustand(freieStelle());
+    anhaenger.abkuppeln();
+    anhaengerHolen = true;
+  }
+  return anhaengerHolen;
+}
+// Nächste freie Stelle für den Anhänger; davor muss Platz zum Rückwärts-Heranfahren sein
+function freieStelle() {
+  const L = anhaenger.daten.laenge, kr = anhaenger.daten.kreise, W = ORTE.weide;
+  const drin = (b, x, z) => imBereich(b, x, z);
+  const besetzt = (x, z, r) => {
+    for (const o of hindernisse) if ((!o.aus || o.ballen) && !o.anhaenger && trifft(x, z, r, o)) return true;
+    return kreiseJetzt().some(k => k[3] !== 'anhaenger' && Math.hypot(x - k[0], z - k[1]) < r + k[2] + 0.5);
+  };
+  const inWeide = drin(W, fz.x, fz.z);
+  for (let d = 10; d <= 120; d += 5) for (let i = 0; i < 16; i++) {
+    const w = fz.richtung + Math.PI + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 8;   // zuerst hinter dem Traktor
+    const x = fz.x - Math.sin(w) * d, z = fz.z - Math.cos(w) * d;
+    if (drin(W, x, z) !== inWeide || drin(SCHEUNE_LAGER, x, z) || drin(HALLE, x, z)) continue;
+    for (let j = 0; j < 8; j++) {
+      const r = fz.richtung + j * Math.PI / 4, sx = Math.sin(r), sz = Math.cos(r);
+      if (kr.some(([lz, rr]) => besetzt(x + sx * lz, z + sz * lz, rr + 0.3))) continue;
+      if ([0, 3, 6, 9].some(v => besetzt(x - sx * (L + v), z - sz * (L + v), 1.7))) continue;
+      return { x, z, r };
+    }
+  }
+  return { x: START.x - 8, z: START.z, r: START.richtung };
+}
+
 function aufgabeStarten(id) {
   if (aufgaben.aktiv) return;
   const fehlt = aufgaben.fehlt(id);
   aufgaben.start(id);
   const d = AUFGABEN[id];
   if (id === 'kuehe') gatter.setze(false);
-  neuStart(d.werkzeug, d.anhaenger);
+  const holen = anbauen(d.werkzeug, d.anhaenger);
+  $('auftrag').classList.remove('fertig');
   aufgaben.beginne();
   einfPruefen('brett');
   melde(T.aufgabe[id][0] + (fehlt.length ? ' · ' + T.geliehenAuf(fehlt.map(g => GERAETE[g].name).join(', ')) : ''));
-  setzeZustand('fahren');
+  if (holen) melde(T.anhaengerHolen);
+  setzeZustand(brettVorher);   // zu Fuss bleibt man zu Fuss
   sichern();
 }
 // geliehene Geräte zurückgeben (abbauen)
@@ -476,6 +602,7 @@ function aufgabeAbbrechen() {
   if (!aufgaben.aktiv) return;
   const geliehen = aufgaben.leihe ? aufgaben.leihe.ids : [];
   aufgaben.stop();
+  anhaengerHolen = false;
   rueckgabe(geliehen);
   getriebe.modusSperre = false;
   abbrechenFrage = false;
@@ -484,6 +611,9 @@ function abschluss() {
   const a = aufgaben.aktiv, id = aufgaben.id;
   const geliehen = aufgaben.leihe ? aufgaben.leihe.ids : [];
   const e = aufgaben.abschliessen();
+  stand.buch.lohn += e.gewinn + e.miete; stand.buch.miete -= e.miete;
+  e.tilgung = tilge(stand, e.gewinn);
+  stand.buch.rueckzahlung -= e.tilgung;
   aufgaben.stop();
   rueckgabe(geliehen);
   zeigeMuenzen(true);
@@ -508,12 +638,14 @@ function zeigeErgebnis(e) {
   };
   $('ergebnisAufgabe').textContent = T.aufgabe[e.id][0];
   zeile(T.eLohn, '+' + e.lohn);
+  if (e.zuschlag) zeile(T.eZuschlag(Math.round(e.ertrag * 100)), '+' + e.zuschlag);
   if (e.sorgfalt) zeile(T.eSorgfalt, '+' + e.sorgfalt);
   if (e.erst) zeile(T.eErst, '+' + e.erst);
   if (e.abw) zeile(T.eAbw, '+' + e.abw);
-  if (e.extra) zeile(T.eExtra, '+' + e.extra);
+  if (e.extra) zeile(e.neueWege.length ? T.eWege(e.neueWege) : e.id === 'ballen' ? T.eBallen : T.eExtra, '+' + e.extra);
   if (e.miete) zeile(T.eMiete(e.verlaengert), '−' + e.miete);
-  zeile(T.eGewinn, e.gewinn + ' ' + T.muenzen, 'summe');
+  if (e.tilgung) zeile(T.eTilgung, '−' + e.tilgung);
+  zeile(T.eGewinn, (e.gewinn - e.tilgung) + ' ' + T.muenzen, 'summe');
   zeile(T.ePunkte, (e.punkte >= 0 ? '+' : '') + e.punkte);
   zeile(T.eZeit, T.zeit(e.t));
   const w = $('ergebnisWertung');
@@ -526,6 +658,8 @@ function zeigeBrett() {
   const l = $('brettListe');
   l.textContent = '';
   $('brettMuenzen').textContent = T.preis(stand.muenzen);
+  const er = Math.round(ctx.ertrag() * 100);
+  $('brettInfo').textContent = T.brettInfo + (er ? T.brettErtrag(er) : '');
   const A = stand.aufgaben;
   for (const [id, d] of Object.entries(AUFGABEN)) {
     const el = document.createElement('div');
@@ -537,7 +671,7 @@ function zeigeBrett() {
     const info = document.createElement('div'); info.className = 'info'; info.textContent = T.aufgabe[id][1];
     const lohn = document.createElement('div'); lohn.className = 'lohn';
     const erledigt = A.erledigt[id] || 0;
-    lohn.textContent = T.lohn(d.lohn, erledigt ? 0 : d.erst) + (erledigt ? ' · ' + T.geschafft(erledigt) : '');
+    lohn.textContent = T.lohn(d.lohn, A.erst[id] ? 0 : d.erst) + (erledigt ? ' · ' + T.geschafft(erledigt) : '');
     el.append(kopf, info, lohn);
     if (id === 'zeitfahren' && A.best) { const b = document.createElement('div'); b.className = 'info'; b.textContent = T.bestzeit(T.zeit(A.best.t)); el.appendChild(b); }
     // Geräte: gekauft oder leihen; Sparziel
@@ -583,6 +717,108 @@ function zeigeBrett() {
   }
 }
 
+// ---- v2.0 Karte und Navi, Tipps, „Was ist neu?“ ----
+let karteVorher = 'fahren', tippsVorher = 'pause', navi = null, naviRoute = null, naviTakt = 0;   // navi: Schlüssel in KARTEN_ORTE
+const ich = () => (zustand === 'fuss' || (zustand === 'karte' && karteVorher === 'fuss') ? { x: fuss.x, z: fuss.z, r: fuss.gier, fuss: true } : { x: fz.x, z: fz.z, r: fz.richtung, fuss: false });
+const aufgabenZiel = () => (aufgaben.aktiv ? (anhaengerHolen ? anhaenger.auge() : aufgaben.aktiv.ziel()) : null);
+function setzeNavi(id) {
+  navi = id; naviRoute = null; naviTakt = 0;
+  document.body.classList.toggle('navi', !!id);
+  $('naviZeile').hidden = !id;
+  if (id) $('naviText').textContent = T.naviNach(T.ort[id]);
+}
+const karte = new Karte($('karteBild'), T.ort, id => { ton.muenze(); setzeNavi(id); setzeZustand(karteVorher); });
+function zeigeKarte() {
+  const l = $('karteOrte'), i = ich();
+  l.textContent = '';
+  if (navi) { const b = document.createElement('button'); b.className = 'ende'; b.textContent = T.naviEnde; b.addEventListener('click', () => { setzeNavi(null); zeigeKarte(); }); l.appendChild(b); }
+  for (const [id, o] of Object.entries(KARTEN_ORTE)) {
+    const b = document.createElement('button'), p = document.createElement('i'); p.style.background = o.f;
+    b.className = id === navi ? 'an' : ''; b.append(p, T.ort[id]);
+    b.addEventListener('click', () => { setzeNavi(id); setzeZustand(karteVorher); });
+    l.appendChild(b);
+  }
+  karte.grund = null;
+  naviRoute = navi ? route(i.x, i.z, KARTEN_ORTE[navi]) : null;
+}
+function karteZeichnen() {
+  const i = ich();
+  karte.zeichne({ ...i, traktor: fz, ziel: aufgabenZiel(), navi, route: naviRoute }, performance.now() / 1000);
+}
+// Pfeil des Navis: Route zweimal je Sekunde neu, Ankunft beendet es
+function naviSchritt(dt) {
+  if (!navi) return;
+  const i = ich(), o = KARTEN_ORTE[navi];
+  if (Math.hypot(i.x - o.x, i.z - o.z) < o.r) { melde(T.naviDa(T.ort[navi])); ton.muenze(); setzeNavi(null); return; }
+  naviTakt -= dt;
+  if (naviTakt <= 0 || !naviRoute) { naviTakt = 0.5; naviRoute = route(i.x, i.z, o); }
+}
+function zeigeTipp(um = 0) {
+  const E = verz.einstellungen, n = TIPPS.length;
+  E.tipp = ((E.tipp + um) % n + n) % n;
+  if (um) speichereVerzeichnis(verz, TEST);
+  $('tippNr').textContent = T.tippNr(E.tipp + 1, n);
+  $('tippText').firstElementChild.textContent = TIPPS[E.tipp][0];
+  $('tippText').lastElementChild.textContent = TIPPS[E.tipp][1];
+}
+function zeigeNeu() {
+  $('neuTitel').textContent = T.neuTitel(version);
+  const l = $('neuListe'); l.textContent = '';
+  for (const t of NEU) { const li = document.createElement('li'); li.textContent = t; l.appendChild(li); }
+}
+
+// ---- v2.0 Bilanz (Münzen kurz antippen) ----
+let bilanzVorher = 'fahren', tippNr = 0;
+// Aufgaben, die sich jetzt lohnen: geschätzter Gewinn je Minute mit eigenem Traktor, Boni und Miete
+function empfehlungen() {
+  const A = stand.aufgaben, liste = [];
+  for (const [id, d] of Object.entries(AUFGABEN)) {
+    if (id === 'zeitfahren' && A.best) continue;   // zahlt nur bei neuer Bestzeit
+    const fehlt = aufgaben.fehlt(id), g = [], basis = d.lohn * (1 + ctx.ertrag()) + 20;
+    let n = basis;
+    if (!A.erst[id]) { n += d.erst; g.push(T.gruende.erst); }
+    if (A.zuletzt && A.zuletzt !== id) { n += basis * 0.2; g.push(T.gruende.abw); }
+    if (fehlt.length) n -= miete(fehlt, d.richt).grund; else if (d.geraete.length) g.push(T.gruende.ohneMiete);
+    liste.push({ id, n: Math.round(n / 5) * 5, wert: n / d.richt, g });
+  }
+  return liste.sort((a, b) => b.wert - a.wert).slice(0, 3);
+}
+function zeigeBilanz() {
+  const z = $('bilanzInhalt');
+  z.textContent = '';
+  $('bilanzMuenzen').textContent = T.preis(stand.muenzen);
+  const neu = (art, klasse, text) => { const x = document.createElement(art); if (klasse) x.className = klasse; if (text !== undefined) x.textContent = text; return x; };
+  const block = (titel, zeilen, klasse = '') => {
+    const b = neu('div', 'rechnung ' + klasse); b.appendChild(neu('b', '', titel));
+    for (const [a, c, k] of zeilen) b.append(neu('span', k, a), neu('span', 'zahl ' + (k || ''), c));
+    z.appendChild(b);
+    return b;
+  };
+  const B = stand.buch, seite = f => { const l = BUCH.filter(k => f * B[k] > 0).map(k => [T.bilanzArt[k], String(Math.abs(B[k]))]); return l.length ? [...l, [T.bilanzSumme, String(BUCH.reduce((s, k) => s + Math.max(0, f * B[k]), 0)), 'summe']] : [[T.bilanzLeer, '']]; };
+  block(T.bilanzEin, seite(1)); block(T.bilanzAus, seite(-1));
+  const schuld = stand.kredit.kauf + stand.kredit.reparatur;
+  if (schuld) z.appendChild(neu('p', 'breit', T.bilanzKredit(schuld)));
+  const t = block(T.bilanzTipp, [], 'breit');
+  for (const e of empfehlungen()) { const n = neu('span', '', T.aufgabe[e.id][0] + ' '); if (e.g.length) n.appendChild(neu('small', '', e.g.join(' · '))); t.append(n, neu('span', 'zahl', T.bilanzEtwa(e.n))); }
+  const offen = Object.keys(VERSTECKE).filter(k => !stand.verstecke[k]), v = block(T.versteckTitel(verstecke.anzahl), [], 'breit');
+  const p = neu('span', '', offen.length ? T.versteckTipp[offen[tippNr++ % offen.length]] : T.versteckAlle); p.style.gridColumn = '1/-1'; v.appendChild(p);
+  z.appendChild(neu('p', 'info breit', T.bilanzSeit));
+}
+function bilanzOeffnen() { if (zustand === 'fahren' || zustand === 'fuss') { bilanzVorher = zustand; setzeZustand('bilanz'); } }
+// Verstecke: jedes zahlt einmal je Profil
+function versteckSchritt(sprung = 0) {
+  const id = verstecke.pruefe({ fuss: zustand === 'fuss' ? fuss : null, fz, spitze, schaufelUnten: lader.werkzeug === 'schaufel' && lader.hub < 0.15 && lader.kipp < -0.25, sprung });
+  if (!id) return;
+  stand.verstecke[id] = true;
+  buche('verstecke', VERSTECKE[id].muenzen);
+  verstecke.zeige();
+  zeigeMuenzen(true);
+  ton.fanfare();
+  if (verstecke.anzahl === VERSTECK_ANZAHL) erfolg('alleVerstecke');
+  else zeigeBanner(T.versteckGefunden(VERSTECKE[id].muenzen, verstecke.anzahl));
+  sichern();
+}
+
 // ---- Steuerung ----
 const steuerung = new Steuerung({
   hoch: () => getriebe.hoch(fz.v),
@@ -596,11 +832,23 @@ const steuerung = new Steuerung({
   hupe: an => ton.hupe(an),
   ton: () => { ton.setzeAn(!ton.an); verz.einstellungen.tonAn = ton.an; speichereVerzeichnis(verz, TEST); zeigeTon(); },
   pause: () => setzeZustand('pause'),
-  weiter: () => setzeZustand('fahren'),
-  neu: () => { aufgabeAbbrechen(); neuStart(lader.werkzeug, null); setzeZustand('fahren'); },
+  weiter: () => setzeZustand(pauseVorher),
+  // v2.0 F5: mit Rückfrage
+  neu: () => {
+    if (!hofFrage) {
+      hofFrage = true;
+      setzeText('neuKnopf', aufgaben.aktiv ? T.neuWirklichAufgabe : T.neuWirklich);
+      setTimeout(hofFrageZu, 3000);
+      return;
+    }
+    hofFrageZu();
+    aufgabeAbbrechen(); neuStart(lader.werkzeug, null); setzeZustand('fahren');
+  },
+  tastenAn: () => zustand === 'fahren',
   los: () => {
     if (!profilId) return;
     ton.init(); vollbild(); setzeZustand('fahren');
+    if (stand.willkommen) { stand.willkommen = false; sichern(); zeigeBanner(T.willkommen(WILLKOMMEN_MUENZEN)); bannerZeit = 7; ton.fanfare(); }
     if (!stand.einfuehrung) einfStart();
   },
   werkzeug: () => {
@@ -610,7 +858,7 @@ const steuerung = new Steuerung({
     const liste = WERKZEUGE.filter(hat);
     if (liste.length < 2) { melde(T.werkzeugFehlt, true); return; }
     const neu = liste[(liste.indexOf(lader.werkzeug) + 1) % liste.length];
-    if (lader.wechsle(neu)) lader.setzeSand(false);
+    if (lader.wechsle(neu)) { lader.setzeSand(false); melde(T[neu]); }
   },
   anhaenger: () => {
     if (anhaenger.art && !anhaenger.angekuppelt) { melde(T.erstAnkuppeln, true); return; }
@@ -622,6 +870,7 @@ const steuerung = new Steuerung({
     lage();
     anhaenger.waehle(neu, traktor.gruppe, fz.richtung, ladeY());
     if (neu && kollisionAnhaenger()) { neu = null; anhaenger.waehle(null); melde(T.keinPlatz, true); }
+    else melde(T.anhaenger + ': ' + T[neu || 'ohne']);
   },
   abkuppeln: () => {
     if (!anhaenger.art || !anhaenger.angekuppelt || !imStand()) return;
@@ -632,11 +881,11 @@ const steuerung = new Steuerung({
     if (Math.abs(fz.v) > 2.5 || !anhaenger.kannAnkuppeln(traktor.gruppe)) return;
     fz.v = 0;
     anhaenger.ankuppeln(traktor.gruppe, fz.richtung);
+    anhaengerHolen = false;
     melde(T.angekuppelt);
   },
   aufgabeAktion: () => { const a = aufgaben.aktiv && aufgaben.aktiv.aktion(); if (a) a.klick(); },
-  laden: () => { if (inWerkstatt() && imStand()) setzeZustand('laden'); },
-  gestalten: () => { if (inWerkstatt() && imStand() && !(aufgaben.aktiv && aufgaben.aktiv.gehalten)) setzeZustand('gestalten'); },
+  laden: () => { if (inWerkstatt() && imStand()) { sicht.ware = null; setzeZustand('laden'); } },
   kamera: () => {
     kameraArt = kameraArt === 'kabine' ? 'aussen' : 'kabine';
     setzeRueck(false);
@@ -647,8 +896,11 @@ const steuerung = new Steuerung({
   ladenZu: () => setzeZustand('fahren'),
   reparieren: () => {
     const k = reparaturKosten();
-    if (k <= 0 || stand.muenzen < k || !inWerkstatt()) return;
-    stand.muenzen -= k;
+    if (k <= 0 || !inWerkstatt()) return;
+    // v2.0 Reparaturkredit: zinslos, nur der fehlende Betrag
+    const fehlt = Math.max(0, k - stand.muenzen);
+    if (fehlt) { buche('geliehen', fehlt); stand.kredit.reparatur += fehlt; }
+    buche('reparatur', -k);
     stand.schaden = 0;
     fz.verlust = 0;
     schadenZeigen();
@@ -665,7 +917,7 @@ const steuerung = new Steuerung({
     const menge = stand.muenzen >= kosten ? fehlend : stand.muenzen / DIESEL.preisVoll;
     const bezahlt = stand.muenzen >= kosten ? kosten : stand.muenzen;
     if (menge <= 0) { melde(T.zuWenigKurz, true); return; }
-    stand.muenzen -= bezahlt;
+    buche('diesel', -bezahlt);
     fz.tank = Math.min(1, fz.tank + menge);
     tankWarn = false;
     zeigeMuenzen();
@@ -673,11 +925,21 @@ const steuerung = new Steuerung({
     melde(T.tankVoll);
     sichern();
   },
-  brett: () => { if (zustand === 'fahren' || zustand === 'fuss' || zustand === 'pause') { brettVorher = zustand === 'pause' ? 'fahren' : zustand; setzeZustand('brett'); } },
+  brett: () => { if (zustand === 'fahren' || zustand === 'fuss' || zustand === 'pause') { brettVorher = zustand === 'pause' ? pauseVorher : zustand; setzeZustand('brett'); } },
   brettZu: () => setzeZustand(brettVorher),
   raenge: () => { if (zustand === 'fahren' || zustand === 'fuss' || zustand === 'pause') { raengeVorher = zustand; setzeZustand('raenge'); } },
   raengeZu: () => setzeZustand(raengeVorher),
-  ergebnisZu: () => setzeZustand('fahren'),
+  bilanzZu: () => setzeZustand(bilanzVorher),
+  karte: () => { if (zustand === 'fahren' || zustand === 'fuss') { karteVorher = zustand; setzeZustand('karte'); } },
+  karteZu: () => setzeZustand(karteVorher),
+  naviEnde: () => setzeNavi(null),
+  tipps: () => { if (zustand === 'start' || zustand === 'pause' || zustand === 'brett') { tippsVorher = zustand; setzeZustand('tipps'); } },
+  tippVor: () => zeigeTipp(-1),
+  tippNach: () => zeigeTipp(1),
+  tippsZu: () => setzeZustand(tippsVorher),
+  wasNeu: () => setzeZustand('wasNeu'),
+  neuZu: () => setzeZustand('pause'),
+  ergebnisZu: () => setzeZustand(ergebnisVorher),
   aussteigen: () => {
     if (zustand !== 'fahren' || !imStand()) return;
     fz.v = 0;
@@ -691,7 +953,7 @@ const steuerung = new Steuerung({
     const geschenkt = notKanister();
     if (!geschenkt) {
       if (stand.muenzen < KANISTER.preis) { melde(T.zuWenigKurz, true); return; }
-      stand.muenzen -= KANISTER.preis;
+      buche('diesel', -KANISTER.preis);
       zeigeMuenzen();
       ton.muenze();
     }
@@ -713,13 +975,12 @@ const steuerung = new Steuerung({
   einstellungen: () => { einstVorher = zustand; setzeZustand('einstellungen'); },
   einstZu: () => setzeZustand(einstVorher),
   profile: () => setzeZustand('start'),
-  menue: () => document.body.classList.toggle('menueAuf'),
   einfSkip: () => einfFertig()
 });
-let brettVorher = 'fahren', einstVorher = 'start';
+let brettVorher = 'fahren', einstVorher = 'start', pauseVorher = 'fahren', ergebnisVorher = 'fahren', hofFrage = false;
+function hofFrageZu() { hofFrage = false; setzeText('neuKnopf', T.neu); }
 
 function zeigeTon() {
-  $('tonKnopf').classList.toggle('aus', !ton.an);
   $('tonStatus').textContent = ton.an ? T.an : T.aus;
 }
 zeigeTon();
@@ -762,7 +1023,7 @@ function codePruefen() {
   if (stand.code.ok >= CODE.proTag || stand.code.fehl >= CODE.fehlMax) return;
   if (Number(ein) === h.quersumme && /^\d+$/.test(ein)) {
     stand.code.ok++;
-    stand.muenzen += CODE.muenzen;
+    buche('codes', CODE.muenzen);
     punkte(PUNKTE.code);
     zeigeMuenzen(true);
     ton.muenze();
@@ -780,10 +1041,11 @@ function codePruefen() {
 }
 {
   const m = $('muenzen');
-  let uhr = null;
+  let uhr = null, seit = 0;
   const los = () => { clearTimeout(uhr); uhr = null; };
-  m.addEventListener('pointerdown', e => { e.preventDefault(); los(); uhr = setTimeout(() => { uhr = null; codeOeffnen(); }, CODE.halten); });
-  for (const t of ['pointerup', 'pointercancel', 'pointerleave']) m.addEventListener(t, los);
+  m.addEventListener('pointerdown', e => { e.preventDefault(); los(); seit = performance.now(); uhr = setTimeout(() => { uhr = null; codeOeffnen(); }, CODE.halten); });
+  m.addEventListener('pointerup', () => { if (uhr && performance.now() - seit < 700) bilanzOeffnen(); los(); });   // v2.0: kurz = Bilanz
+  for (const t of ['pointercancel', 'pointerleave']) m.addEventListener(t, los);
   m.addEventListener('contextmenu', e => e.preventDefault());
   $('codeOk').addEventListener('click', codePruefen);
   $('codeZu').addEventListener('click', () => setzeZustand(codeVorher));
@@ -797,16 +1059,17 @@ $('rang').addEventListener('click', () => steuerung.aktionen.raenge());
 
 const gestalten = new Gestalten({
   traktor, lader, stand,
-  kaufe: (preis, schmuck) => {
+  kaufe: preis => {
     if (stand.muenzen < preis) { melde(T.zuWenigGestalten, true); return false; }
-    stand.muenzen -= preis; zeigeMuenzen(); ton.muenze();
-    if (schmuck) punkte(PUNKTE.schmuck);
+    buche('gestalten', -preis); zeigeMuenzen(); ton.muenze();
+    punkte(PUNKTE.schmuck);
     sichern();
     return true;
   },
   melde, sichern,
   auspuff: art => { setzeAuspuff(traktor, art); sichern(); },
-  fertig: () => setzeZustand('fahren'),
+  farben: () => { farbenZeigen(); sichern(); },
+  fertig: () => setzeZustand('laden'),
   gestaltet: () => erfolg('gestaltet')
 });
 
@@ -814,12 +1077,13 @@ const gestalten = new Gestalten({
 function fussTrifft(x, z, r) {
   for (const o of hindernisse) if (!o.aus && trifft(x, z, r, o)) return o;
   const [fx, fzz] = fz.vorwaerts();
-  for (const [kx, kz, kr] of [[fz.x + fx * 1.2, fz.z + fzz * 1.2, 1.5], [fz.x + fx * 3.3, fz.z + fzz * 3.3, 0.7], ...anhaenger.kreiseWelt()]) {
+  for (const [kx, kz, kr] of [...fz.masse.kreise.map(([v, r0]) => [fz.x + fx * v, fz.z + fzz * v, r0 - 0.15]), ...anhaenger.kreiseWelt()]) {
     if (Math.hypot(x - kx, z - kz) < r + kr) return true;
   }
   return null;
 }
 const fuss = new Fuss(hoehe, fussTrifft);
+for (const k of [aussen, anprobe.kamera, gestalten.kamera, fuss.kamera]) k.layers.enable(EBENE_AUSSEN);   // Scheiben und Spiegelgehäuse
 const nahTraktor = () => Math.hypot(fuss.x - fz.x, fuss.z - fz.z) < 5;
 szene.add(fuss.kamera);   // v1.2: damit der Kanister an der Kamera sichtbar ist
 // v1.2 Zapfsäule (welt.js: rechts neben dem Tankstellen-Dach)
@@ -864,7 +1128,7 @@ function zeigeStart() {
   for (const { p, st } of alle) {
     const b = document.createElement('button');
     b.className = 'profil' + (p.id === profilId ? ' aktiv' : '');
-    const f = document.createElement('i'); f.style.background = '#' + LACKE[st.lack].lack.toString(16).padStart(6, '0');
+    const f = document.createElement('i'); f.style.background = st.teile.rumpf || '#' + LACKE[st.lack].lack.toString(16).padStart(6, '0');
     const n = document.createElement('b'); n.textContent = p.name;
     const r = document.createElement('span'); r.textContent = rangInfo(st.punkte).name;
     const m = document.createElement('span'); m.textContent = T.preis(st.muenzen);
@@ -908,7 +1172,7 @@ function zeigeStart() {
     const name = nameOk(ein.value);
     if (!name) { ein.focus(); return; }
     sichern();
-    if (neuesProfil(verz, name, TEST, { muenzen: START_MUENZEN })) location.reload();
+    if (neuesProfil(verz, name, TEST, { muenzen: START_MUENZEN, fassung: FASSUNG })) location.reload();
   });
 }
 
@@ -925,6 +1189,8 @@ function zeigeEinstellungen() {
   r.addEventListener('input', () => { E.laut = r.value / 100; ton.setzeLautstaerke(E.laut); });
   r.addEventListener('change', () => speichereVerzeichnis(verz, TEST));
   zeile(T.lautstaerke, r);
+  zeile(T.grafik, (() => { const b = schalter(!E.sparsam, () => { E.sparsam = !E.sparsam; grafikAnwenden(); speichereVerzeichnis(verz, TEST); zeigeEinstellungen(); }); b.textContent = E.sparsam ? T.grafikSparsam : T.grafikHoch; return b; })());
+  zeile(T.verkehr, schalter(E.verkehr, () => { E.verkehr = !E.verkehr; speichereVerzeichnis(verz, TEST); zeigeEinstellungen(); }));
   zeile(T.linkshaender, schalter(E.links, () => { E.links = !E.links; document.body.classList.toggle('links', E.links); speichereVerzeichnis(verz, TEST); zeigeEinstellungen(); }));
   if (profilId) {
     const knopf = (text, klasse, klick) => { const b = document.createElement('button'); b.className = klasse; b.textContent = text; b.addEventListener('click', klick); e.appendChild(b); return b; };
@@ -933,7 +1199,7 @@ function zeigeEinstellungen() {
       if (loeschFrage !== art) { loeschFrage = art; zeigeEinstellungen(); setTimeout(() => { if (loeschFrage === art) { loeschFrage = null; if (zustand === 'einstellungen') zeigeEinstellungen(); } }, 3000); return; }
       tun();
     });
-    frage('reset', T.profilZuruecksetzen, () => { profilWeg = true; speichereProfil(profilId, {}, TEST); location.reload(); });
+    frage('reset', T.profilZuruecksetzen, () => { profilWeg = true; speichereProfil(profilId, { fassung: FASSUNG }, TEST); location.reload(); });
     frage('loeschen', T.profilLoeschen, () => { profilWeg = true; loescheProfil(verz, profilId, TEST); location.reload(); });
   }
   const i = document.createElement('p'); i.className = 'info'; i.textContent = T.speicherHinweis; e.appendChild(i);
@@ -943,19 +1209,24 @@ let profilWeg = false;   // nach Zurücksetzen/Löschen nicht mehr speichern
 function setzeZustand(z) {
   if (zustand === 'gestalten' && z !== 'gestalten') {
     gestalten.schliesse();
+    bildNr++;
     sichern();
     if (!speicherOk) melde(T.speichernAus, true);
   }
   if (zustand === 'fuss' && z !== 'fuss') fuss.stop();
+  // v2.0: nach Pause, Brett oder Ergebnis dort weiter, wo man war (auch zu Fuss)
+  if (z === 'fuss') fuss.aktiv = true;
+  if (z === 'pause' && (zustand === 'fahren' || zustand === 'fuss')) pauseVorher = zustand;
+  if (z === 'ergebnis') ergebnisVorher = zustand === 'fuss' ? 'fuss' : 'fahren';
+  if (z !== 'pause' && hofFrage) hofFrageZu();
   if (zustand === 'anprobe' && z !== 'anprobe') probeEnde();   // v1.1: ohne Kauf wieder wie vorher
   zustand = z;
   if (z === 'gestalten') { setzeRueck(false); gestalten.oeffne(); }
-  if (z === 'anprobe') { setzeRueck(false); for (const m of welt.schuppen) m.visible = false; }
+  if (z === 'anprobe') setzeRueck(false);
   document.body.classList.toggle('anprobe', z === 'anprobe');
   $('anprobe').hidden = z !== 'anprobe';
   if (z === 'fuss') setzeRueck(false);
   document.body.classList.toggle('fuss', z === 'fuss');
-  document.body.classList.remove('menueAuf');
   $('start').hidden = z !== 'start';
   $('pausemenue').hidden = z !== 'pause';
   $('laden').hidden = z !== 'laden';
@@ -964,13 +1235,19 @@ function setzeZustand(z) {
   $('ergebnis').hidden = z !== 'ergebnis';
   $('einstellungen').hidden = z !== 'einstellungen';
   $('raenge').hidden = z !== 'raenge';
+  for (const k of ['bilanz', 'karte', 'tipps', 'wasNeu']) $(k).hidden = z !== k;
   if (z === 'start') zeigeStart();
   if (z === 'raenge') zeigeRaenge();
+  if (z === 'bilanz') zeigeBilanz();
+  if (z === 'karte') zeigeKarte();
+  if (z === 'tipps') zeigeTipp();
+  if (z === 'wasNeu') zeigeNeu();
   if (z === 'brett') { abbrechenFrage = false; zeigeBrett(); einfPruefen('brett'); }
   if (z === 'einstellungen') { loeschFrage = null; zeigeEinstellungen(); }
   if (z === 'pause') {
     $('zustand').textContent = T.zustand(stand.schaden, Math.round(fz.zustand * 100)) + ' · ' + T.auftraege(stand.auftraege) +
       ' · ' + T.tuningPause(stand.tuning, Math.round(fz.tempoFaktor * 40), fz.drossel) +
+      (stand.sprung ? ' · ' + T.sprungPause(stand.sprung) : '') +
       ' · ' + T.erfolgeTitel + ' ' + Object.keys(stand.erfolge).length + '/' + Object.keys(ERFOLGE).length +
       (speicherOk ? '' : ' · ' + T.speichernAus);
   }
@@ -998,6 +1275,7 @@ function groesse() {
   fuss.groesse(w / h);
   anprobe.groesse(w / h);
   document.body.classList.toggle('handy', h < 500);
+  document.documentElement.classList.toggle('handy', h < 500);   // Schriftgrösse (rem)
   spiegel.setzeHandy(h < 500);
 }
 window.addEventListener('resize', groesse);
@@ -1038,11 +1316,13 @@ function tiefe(x, z, r, o) {
 }
 const trifft = (x, z, r, o) => tiefe(x, z, r, o) > 0;
 // Kreise von Traktor und angekuppeltem Anhänger: [x, z, r, art]; art 'koerper' | 'werkzeug' | 'anhaenger'
-// Traktor: zwei Kreise (Kabine, Haube) und einer am Werkzeug
+// Traktor: Kreise je Grösse (Kabine, Haube, beim Monstertraktor Vorderräder) und einer am Werkzeug
 function kreiseJetzt() {
   const [fx, fzz] = fz.vorwaerts();
-  const k = [[fz.x + fx * 1.2, fz.z + fzz * 1.2, 1.7, 'koerper'], [fz.x + fx * 3.3, fz.z + fzz * 3.3, 0.8, 'koerper'], [spitze.x, spitze.z, 0.85, 'werkzeug']];
+  const k = fz.masse.kreise.map(([v, r]) => [fz.x + fx * v, fz.z + fzz * v, r, 'koerper']);
+  k.push([spitze.x, spitze.z, 0.85, 'werkzeug']);
   if (anhaenger.art && anhaenger.angekuppelt) for (const [x, z, r] of anhaenger.kreiseWelt()) k.push([x, z, r, 'anhaenger']);
+  if (lader.plaetze > 1) k.push([spitze.x - fx * 1.5, spitze.z - fzz * 1.5, 0.85, 'werkzeug']);   // lange Gabel
   return k;
 }
 // Werkzeug ignoriert Ladung, den Sandhaufen und, wenn angehoben, den abgestellten Anhänger (Beladen über die Ladefläche);
@@ -1131,6 +1411,50 @@ function rauchSchritt(dt, gas) {
   }
 }
 
+// v2.0 Spielgelände: Landung mit Staub und Ton, Sprungweite, Bestweite; Ladung auf der Gabel fällt herunter
+let imPark = false, runde = null;   // { t, punkte: besuchte Kontrollpunkte } – beide Fahrtrichtungen zählen
+function parkSchritt(dt) {
+  const drin = imSpiel(fz.x, fz.z);
+  if (drin && !imPark) melde(T.parkRein);
+  imPark = drin;
+  if (!drin) { runde = null; return; }
+  const s = BAHN.start, amStart = Math.abs(fz.x - s.x) < 2.5 && Math.abs(fz.z - s.z) < 7;
+  if (runde) {
+    runde.t += dt;
+    BAHN.punkte.forEach((p, i) => { if (Math.hypot(fz.x - p.x, fz.z - p.z) < 12) runde.punkte.add(i); });
+    if (runde.punkte.size < BAHN.punkte.length || !amStart) return;
+    if (!stand.runde || runde.t < stand.runde) { stand.runde = Math.round(runde.t * 10) / 10; melde(T.rundeBest(runde.t)); ton.muenze(); sichern(); } else melde(T.runde(runde.t));
+    runde = { t: 0, punkte: new Set() };
+  } else if (amStart && fz.v > 1) { runde = { t: 0, punkte: new Set() }; melde(T.rundeLos); }
+}
+function sprungSchritt() {
+  fz.gezogen = anhaenger.springt = false;
+  if (anhaenger.art && anhaenger.angekuppelt) { fz.gezogen = true; anhaenger.springt = fz.frei; }
+  const s = fz.sprung;
+  if (!s) return;
+  fz.sprung = null;
+  if (s.wucht < 1.2) return;
+  ton.landung(s.wucht);
+  staub(Math.min(10, 3 + s.wucht));
+  const a = aufgaben.aktiv;
+  if (a && a.sg && a.gehalten) { a.sg.loslassen('verloren'); melde(T.verloren, true); return; }
+  const w = Math.round(s.weite * 10) / 10;
+  if (w < 1.5) return;
+  if (w > stand.sprung) { stand.sprung = w; melde(T.sprungBest(w)); sichern(); } else melde(T.sprung(w));
+  if (w > 20) erfolg('sprung20');
+  versteckSchritt(w);
+}
+function staub(n) {
+  for (let i = 0; i < n; i++) {
+    const s = rauch.find(r => r.userData.alter > 2.6);
+    if (!s) return;
+    const w = Math.random() * Math.PI * 2;
+    s.position.set(fz.x + Math.cos(w) * 1.6, hoehe(fz.x, fz.z) + 0.3, fz.z + Math.sin(w) * 1.6);
+    s.material.color.set(0xd9c39a).multiplyScalar(1.9);
+    s.userData.dicht = 0.7; s.userData.alter = 0.6; s.userData.wind = Math.cos(w) * 1.6; s.visible = true;
+  }
+}
+
 // Tank: Warnung ab 10 % (PLAN 16.12.2026 „v1.0 Tank“); leer = Motor aus, zu Fuss Kanister holen (v1.2, PLAN 19.12.2026)
 let tankWarn = fz.tank <= DIESEL.warn, tankLeerGemeldet = fz.tank <= 0, tankPiep = 0;
 function tankSchritt(dt) {
@@ -1146,26 +1470,28 @@ function tankSchritt(dt) {
 }
 
 // Anzeigen
-const anz = { tempo: $('tempo'), dreh: $('drehBalken'), gang: $('gang'), modus: $('modusText'), modusKnopf: $('modusKnopf'), warn: $('warnung'), motor: $('motorKnopf'), pfeil: $('pfeil'), dist: $('distanz'), kompass: $('kompass'), rep: $('reparieren') };
+const anz = { tempo: $('tempo'), dreh: $('drehBalken'), gang: $('gang'), modus: $('modusText'), warn: $('warnung'), motor: $('motorKnopf'), pfeil: $('pfeil'), dist: $('distanz'), kompass: $('kompass'), rep: $('reparieren') };
 function zeige(id, an) { const el = $(id); if (el.hidden === an) el.hidden = !an; }
 function setzeText(id, t) { const el = $(id); if (el.textContent !== t) el.textContent = t; }
-function kompass(ziel, x, z, richtung) {
+function kompass(ziel, x, z, richtung, weg) {
   anz.kompass.style.visibility = ziel ? 'visible' : 'hidden';
   if (!ziel) return;
   const dx = ziel.x - x, dz = ziel.z - z;
   let rel = Math.atan2(-dx, -dz) - richtung;
   rel = Math.atan2(Math.sin(rel), Math.cos(rel));
   anz.pfeil.style.transform = `rotate(${-rel}rad)`;
-  anz.dist.textContent = Math.round(Math.hypot(dx, dz)) + ' ' + T.weg;
+  anz.dist.textContent = Math.round(weg === undefined ? Math.hypot(dx, dz) : weg) + ' ' + T.weg;
 }
 function anzeigeAufgabe(x, z, richtung) {
   const a = aufgaben.aktiv;
   setzeText('auftragKopf', a ? T.aufgabe[aufgaben.id][0] : T.aufgabenKopf);
-  setzeText('auftragText', a ? a.text() : T.keineAufgabe);
+  if (anhaenger.angekuppelt) anhaengerHolen = false;
+  setzeText('auftragText', a ? (anhaengerHolen ? T.anhaengerAnkuppeln : a.text()) : T.keineAufgabe);
   const uhr = aufgaben.leihUhr();
   zeige('leihUhr', !!uhr);
   if (uhr) { setzeText('leihUhr', T.leihUhr(uhr.rest, uhr.kosten, uhr.verlaengert)); $('leihUhr').classList.toggle('rot', uhr.verlaengert > 0); }
-  kompass(a ? a.ziel() : null, x, z, richtung);
+  if (naviRoute) kompass(naechster(naviRoute), x, z, richtung, laenge(naviRoute));   // Navi geht vor
+  else kompass(aufgabenZiel(), x, z, richtung);
 }
 function anzeigen() {
   anz.tempo.textContent = Math.round(Math.abs(fz.v) * 3.6);
@@ -1178,6 +1504,7 @@ function anzeigen() {
     b.style.background = proz >= 80 ? '#2e8b47' : proz >= 50 ? '#e0a800' : '#e5483b';
     $('zustandText').textContent = T.leistung(proz);
     $('zustandAnz').classList.toggle('warn', proz < 50);
+    $('zustandAnz').classList.toggle('voll', proz >= 100);   // nur zeigen, wenn etwas fehlt
     $('tempoMax').textContent = T.maxTempo(maxK);
     $('tempoMax').classList.toggle('rot', proz < 100);
   }
@@ -1195,7 +1522,6 @@ function anzeigen() {
     (fz.drehzahl > 0 && fz.drehzahlRad < 900 && getriebe.gang >= 3 && getriebe.modus === 'M' && fz.last > 0.2));
   anz.gang.textContent = getriebe.anzeige();
   anz.modus.textContent = getriebe.modus === 'A' ? T.automatik : T.manuell;
-  anz.modusKnopf.textContent = getriebe.modus;
   anz.motor.classList.toggle('aus', !fz.motorAn);
   setzeText('werkzeugText', T[lader.werkzeug]);
   setzeText('anhaengerText', T.anhaenger + ': ' + T[anhaenger.art || 'ohne']);
@@ -1216,15 +1542,10 @@ function anzeigen() {
   const frei = !spiegel.rueckAn;
   const stand0 = imStand();
   const werk = frei && inWerkstatt() && stand0;
-  const gehalten = aufgaben.aktiv && aufgaben.aktiv.gehalten;
   zeige('ladenKnopf', werk);
-  zeige('gestaltenKnopf', werk && !gehalten);
   const k = reparaturKosten();
   zeige('reparieren', werk && k > 0);
-  if (werk && k > 0) {
-    anz.rep.disabled = stand.muenzen < k;
-    anz.rep.textContent = stand.muenzen < k ? T.zuWenig(k) : T.reparieren(k);
-  }
+  if (werk && k > 0) setzeText('reparieren', T.reparieren(k, k - stand.muenzen));
   const akt = frei && aufgaben.aktiv ? aufgaben.aktiv.aktion() : null;
   zeige('aufgabeAktion', !!akt);
   if (akt) setzeText('aufgabeAktion', akt.text);
@@ -1272,26 +1593,34 @@ function ereignisse(liste) {
 // Nur für Tests (Adresse mit ?test)
 if (TEST) {
   window.ts = {
-    fz, getriebe, lader, anhaenger, spiegel, stand, traktor, sichern, aufgaben, gatter, fuss, verz, hindernisse, ton, anprobe, welt,
+    fz, getriebe, lader, anhaenger, spiegel, stand, traktor, sichern, aufgaben, gatter, fuss, verz, setzeNavi, route, KARTEN_ORTE, get navi() { return navi; }, get naviRoute() { return naviRoute; }, verstecke, verkehr, hindernisse, ton, anprobe, welt,
     get probe() { return probe; }, probeStart: (a, id) => probeStart(a, id),
-    setzeSchaden: s => { stand.schaden = s; schadenZeigen(); }, tuningAnwenden, ladenAktion: (a, id) => ladenAktion(a, id),
+    setzeSchaden: s => { stand.schaden = s; schadenZeigen(); }, tuningAnwenden, ladenTu: (...a) => ladenTu(...a), sicht, bilder,
     get gestalten() { return gestalten; }, get kameraArt() { return kameraArt; }, get zustand() { return zustand; },
     get speicherOk() { return speicherOk; },
     setzeMuenzen: m => { stand.muenzen = m; zeigeMuenzen(); },
     setzePunkte: p => { stand.punkte = p; zeigeRang(); },
-    starte: id => aufgabeStarten(id), abbrechen: aufgabeAbbrechen, setzeZustand: z => setzeZustand(z),
+    setzeTraktor: id => { stand.traktor = id; groesseAnwenden(id); lage(); anhaenger.folge(traktor.gruppe, fz.richtung); },
+    starte: id => aufgabeStarten(id), aktionen: steuerung.aktionen, freieStelle: () => freieStelle(), renderer, szene, spitze, abbrechen: aufgabeAbbrechen, setzeZustand: z => setzeZustand(z),
     get muenzen() { return stand.muenzen; }, get schaden() { return stand.schaden; },
     // Test: Traktor versetzen; angekuppelter Anhänger wird gerade dahinter gestellt
     setzeLage: (x, z, r) => {
-      fz.x = x; fz.z = z; if (r !== undefined) fz.richtung = r; fz.v = 0; lage();
+      fz.x = x; fz.z = z; if (r !== undefined) fz.richtung = r; fz.v = 0; fz.frei = fz.luft = false; anhaenger.ya = undefined; lage();
       if (anhaenger.art && anhaenger.angekuppelt) { const [fx, fzz] = fz.vorwaerts(); anhaenger.x = fz.x - fx * 100; anhaenger.z = fz.z - fzz * 100; }
       anhaenger.folge(traktor.gruppe, fz.richtung);
-    }
+    },
+    // Test: Zeit vorspulen (ohne Bild), Ablauf wie im Spiel; jeSchritt(ts) wird vor jedem Schritt aufgerufen
+    vor: (sek, jeSchritt) => {
+      ohneBild = true;
+      for (let i = 0; i < sek * 60; i++) { if (jeSchritt && jeSchritt(window.ts) === false) break; schleife(zuletzt + 1000 / 60); }
+      ohneBild = false; zuletzt = performance.now();
+    },
+    steuerung, bild: () => zeichne(1 / 60)
   };
 }
 
 // Spielschleife, höchstens 60 Bilder/s (PLAN T-O9)
-let zuletzt = performance.now(), sammel = 0, fpsZeit = 0, fpsBilder = 0;
+let zuletzt = performance.now(), sammel = 0, fpsZeit = 0, fpsBilder = 0, ohneBild = false;
 function schleife(jetzt) {
   const roh = (jetzt - zuletzt) / 1000;
   zuletzt = jetzt;
@@ -1303,6 +1632,15 @@ function schleife(jetzt) {
   if (fpsZeit > 1) { $('fps').textContent = Math.round(fpsBilder / fpsZeit); fpsBilder = 0; fpsZeit = 0; }
 
   let gas = 0;
+  if (zustand === 'fahren' || zustand === 'fuss') {
+    const zuFuss = zustand === 'fuss', px = zuFuss ? fuss.x : fz.x, pz = zuFuss ? fuss.z : fz.z;
+    verkehr.schalte(verz.einstellungen.verkehr && aufgaben.id !== 'zeitfahren', px, pz);
+    verkehr.schritt(dt, px, pz, zuFuss ? [...kreiseJetzt(), [fuss.x, fuss.z, 0.8]] : kreiseJetzt());
+    versteckSchritt();
+    naviSchritt(dt);
+    // Kühe brauchen je rund 10 Zeichenbefehle: weit weg ausblenden (v2.0)
+    for (const k of aufgaben.liste.kuehe.kuehe) k.mesh.visible = !k.imStall && (k.drin || Math.hypot(k.mesh.position.x - px, k.mesh.position.z - pz) < 160);
+  }
   if (zustand === 'fahren') {
     const ein = steuerung.schritt(dt);
     gas = ein.gas || 0;
@@ -1325,7 +1663,8 @@ function schleife(jetzt) {
       const tempo = Math.abs(fz.v);
       fz.x = alt.x; fz.z = alt.z; fz.richtung = alt.r;
       if (!o.ballen) { lader.hub = hub0; lader.kipp = kipp0; lader.stellen(); }   // Werkzeug im Hindernis
-      if (!o.ballen && tempo > 0.8) {
+      if (!o.ballen && tempo > 0.8 && imSpiel(fz.x, fz.z)) ton.anstoss();   // v2.0: im Spielgelände nie Schaden
+      else if (!o.ballen && tempo > 0.8) {
         ton.anstoss(); anstossZeit = 1.2;
         const r = aufgaben.aktiv ? aufgaben.aktiv.anstoss(tempo) : null;
         if (r) melde(r.melde, r.schlecht);
@@ -1338,6 +1677,8 @@ function schleife(jetzt) {
       if (anhaenger.angekuppelt) anhaenger.setzeZustand(altA);
       break;
     }
+    sprungSchritt();
+    parkSchritt(dt);
     getriebe.automatik(dt, fz.v, fz.drehzahlRad, ein.gas);
     anstossZeit = Math.max(0, anstossZeit - dt);
     // Rückwärts an die Zugöse: Traktor hält 0,5 m davor an (Fangmaul), dann erscheint „Ankuppeln“
@@ -1369,15 +1710,16 @@ function schleife(jetzt) {
     ton.motor(0, 0);
     lage();
   }
+  if (zustand === 'karte') karteZeichnen();
   meldungZeit -= dt;
   if (meldungZeit <= 0) $('meldung').hidden = true;
   bannerZeit -= dt;
   if (bannerZeit <= 0) $('banner').hidden = true;
   rauchSchritt(dt, gas);
 
-  for (const v of traktor.vorne) { v.dreh.rotation.y = -fz.lenk; v.rad.rotation.x -= fz.v * dt / 0.58; }
+  for (const v of traktor.vorne) { v.dreh.rotation.y = -fz.lenk; v.rad.rotation.x -= fz.v * dt / fz.masse.rv; }
   traktor.lenkrad.rotation.z = -steuerung.radGrad * Math.PI / 180;   // rechts = im Uhrzeigersinn
-  for (const h of traktor.hinten) h.rotation.x -= fz.v * dt / 0.88;
+  for (const h of traktor.hinten) h.rotation.x -= fz.v * dt / fz.masse.rh;
   kamera.rotation.set(-0.09 - steuerung.blick.nick, -steuerung.blick.gier, 0, 'YXZ');
 
   // Schatten folgt dem Traktor (zu Fuss: der Person)
@@ -1385,7 +1727,14 @@ function schleife(jetzt) {
   lichtZiel.set(sx, hoehe(sx, sz), sz);
   licht.target.position.copy(lichtZiel);
   licht.position.copy(lichtZiel).add(lichtVersatz);
-
+  welt.schritt(dt);
+  if (!ohneBild) zeichne(dt);
+}
+function zeichne(dt) {
+  // Halle bei Anprobe und Gestalten ausblenden, Dächer in der Aussenansicht
+  const ohneHalle = zustand === 'anprobe' || zustand === 'gestalten', vonAussen = kameraArt === 'aussen' && zustand !== 'fuss';
+  for (const m of welt.halle) m.visible = !ohneHalle;
+  for (const d of welt.daecher) if (!ohneHalle) for (const m of d.teile) m.visible = !(vonAussen && imBereich(d, fz.x, fz.z));
   if (zustand === 'gestalten') {
     gestalten.setzeKamera();
     renderer.render(szene, gestalten.kamera);
@@ -1399,6 +1748,7 @@ function schleife(jetzt) {
     renderer.render(szene, aussen);
   } else {
     spiegel.render();
+    cockpit.schritt(dt, { kmh: Math.round(Math.abs(fz.v) * 3.6), max: fz.erreichbar, dreh: fz.drehzahl / 2350, tank: fz.tank, hub: lader.hub });
     renderer.render(szene, spiegel.rueckAn ? spiegel.rueck : kamera);
   }
 }
