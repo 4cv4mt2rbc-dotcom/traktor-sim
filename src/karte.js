@@ -83,7 +83,7 @@ export class Karte {
       if (best) waehle(best);
     });
   }
-  // l: { x, z, r (Blickrichtung), fuss, traktor: {x, z}, ziel (Aufgabe) oder null, route oder null, navi (id) }; t: Zeit in s fürs Blinken
+  // l: { x, z, r (Blickrichtung), andere: Mitspieler [{ x, z, name, farbe }], fuss, traktor: {x, z}, ziel (Aufgabe) oder null, route oder null, navi (id) }; t: Zeit in s fürs Blinken
   zeichne(l, t) {
     const c = this.c, b = c.clientWidth, h = c.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
     if (!b || !h) return;
@@ -149,6 +149,11 @@ export class Karte {
     // Ziel der laufenden Aufgabe blinkt
     if (l.ziel) { const [x, y] = p(l.ziel.x, l.ziel.z), q = 0.5 + 0.5 * Math.sin(t * 5); g.strokeStyle = `rgba(255,180,0,${0.35 + 0.65 * q})`; g.lineWidth = 4; g.beginPath(); g.arc(x, y, gr * (0.8 + 0.5 * q), 0, 7); g.stroke(); }
     if (l.fuss) { const [x, y] = p(l.traktor.x, l.traktor.z), a = gr * 0.55; g.fillStyle = '#c8261b'; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.roundRect(x - a, y - a, a * 2, a * 2, 3); g.fill(); g.stroke(); }
+    for (const a of l.andere || []) {
+      const [x, y] = p(a.x, a.z), r = gr * 0.55;
+      g.fillStyle = a.farbe; g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.stroke();
+      g.font = `700 ${gr}px Barlow, system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineWidth = 3.5; g.strokeText(a.name, x, y - gr * 1.2); g.fillStyle = '#7b2fd1'; g.fillText(a.name, x, y - gr * 1.2);
+    }
     // Pfeil: eigene Position und Blickrichtung
     const [x, y] = p(l.x, l.z), a = gr * 0.95;
     g.save(); g.translate(x, y); g.rotate(-l.r); g.beginPath(); g.moveTo(0, -a); g.lineTo(a * 0.75, a * 0.8); g.lineTo(0, a * 0.4); g.lineTo(-a * 0.75, a * 0.8); g.closePath();

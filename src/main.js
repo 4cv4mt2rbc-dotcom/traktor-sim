@@ -23,6 +23,9 @@ import { Verkehr } from './verkehr.js';
 import { Karte, KARTEN_ORTE, route, laenge, naechster } from './karte.js';
 import { TIPPS, NEU } from './tipps.js';
 import { Kabine, EBENE_AUSSEN } from './kabine.js';
+import { Zusammen } from './zusammen.js';
+import { EBENE_SCHILD } from './mitspieler.js';
+import { Mitnehmen } from './mitnehmen.js';
 import { GERAETE, ZUSATZ, kaufKredit, tilge, eintausch, miete, PUNKTE, ERFOLGE, rangVon, rangInfo, rangName, tankKosten, DIESEL, KANISTER, START_MUENZEN, FASSUNG, WILLKOMMEN_MUENZEN, RAENGE, schwelle, WEGE } from './wirtschaft.js';
 import { Aufgaben, AUFGABEN } from './aufgaben.js';
 import { ladeVerzeichnis, speichereVerzeichnis, neuesProfil, loescheProfil, ladeProfil, speichereProfil, nameOk, MAX_PROFILE } from './speicher.js';
@@ -192,11 +195,14 @@ const aufgaben = new Aufgaben(ctx);
 const verstecke = new Verstecke(szene, hoehe, hindernisse, stand.verstecke);
 const verkehr = new Verkehr(szene, hoehe, hindernisse);
 
-// Schaden überall zeigen: Modell, Spiegel, Fahrmodell (v0.5)
+// Mehrspieler: Werte des Spielstands, die im Raum ruhen ({ tank, verlust }); null = allein unterwegs
+let raumVor = null;
+
+// Schaden überall zeigen: Modell, Spiegel, Fahrmodell (v0.5); im Raum ist er aus
 function schadenZeigen() {
-  zeigeSchaden(traktor, stand.schaden);
-  fz.schaden = stand.schaden;
-  spiegel.setzeKaputt(stand.schaden >= 4);
+  fz.schaden = raumVor ? 0 : stand.schaden;
+  zeigeSchaden(traktor, fz.schaden);
+  spiegel.setzeKaputt(fz.schaden >= 4);
 }
 // Tuning und Drossel ins Fahrmodell und ans Modell übernehmen (v0.5)
 function tuningAnwenden() {
@@ -242,8 +248,8 @@ const lichtZiel = new THREE.Vector3(), lichtVersatz = new THREE.Vector3(-45, 70,
 
 function sichern() {
   if (!profilId) return;
-  stand.verlust = fz.verlust;
-  stand.tank = Math.round(fz.tank * 1000) / 1000;
+  stand.verlust = (raumVor || fz).verlust;
+  stand.tank = Math.round((raumVor || fz).tank * 1000) / 1000;
   speicherOk = speichereProfil(profilId, stand, TEST);
 }
 
@@ -340,7 +346,7 @@ function zeigeBanner(text) {
   bannerZeit = 3.5;
 }
 function erfolg(id) {
-  if (!id || stand.erfolge[id] || !ERFOLGE[id]) return;
+  if (!id || raumVor || stand.erfolge[id] || !ERFOLGE[id]) return;
   const e = ERFOLGE[id];
   stand.erfolge[id] = true;
   buche('erfolge', e.muenzen);
@@ -352,7 +358,7 @@ function erfolg(id) {
 }
 
 function reparaturKosten() { return stand.schaden * REPARATUR.jeSchaden + Math.round(fz.verlust * 10) * REPARATUR.jeVerlust10; }
-function inWerkstatt() { return fz.x > WERKSTATT.x0 && fz.x < WERKSTATT.x1 && fz.z > WERKSTATT.z0 && fz.z < WERKSTATT.z1; }
+function inWerkstatt() { return !raumVor && fz.x > WERKSTATT.x0 && fz.x < WERKSTATT.x1 && fz.z > WERKSTATT.z0 && fz.z < WERKSTATT.z1; }
 const imStand = () => Math.abs(fz.v) < 0.3;
 const anTankstelle = () => imBereich(ORTE.tankstelle, fz.x, fz.z);
 
@@ -743,7 +749,7 @@ function zeigeKarte() {
 }
 function karteZeichnen() {
   const i = ich();
-  karte.zeichne({ ...i, traktor: fz, ziel: aufgabenZiel(), navi, route: naviRoute }, performance.now() / 1000);
+  karte.zeichne({ ...i, andere: raumVor ? zusammen.fuerKarte() : [], traktor: fz, ziel: aufgabenZiel(), navi, route: naviRoute }, performance.now() / 1000);
 }
 // Pfeil des Navis: Route zweimal je Sekunde neu, Ankunft beendet es
 function naviSchritt(dt) {
@@ -807,6 +813,7 @@ function zeigeBilanz() {
 function bilanzOeffnen() { if (zustand === 'fahren' || zustand === 'fuss') { bilanzVorher = zustand; setzeZustand('bilanz'); } }
 // Verstecke: jedes zahlt einmal je Profil
 function versteckSchritt(sprung = 0) {
+  if (raumVor) return;
   const id = verstecke.pruefe({ fuss: zustand === 'fuss' ? fuss : null, fz, spitze, schaufelUnten: lader.werkzeug === 'schaufel' && lader.hub < 0.15 && lader.kipp < -0.25, sprung });
   if (!id) return;
   stand.verstecke[id] = true;
@@ -843,13 +850,14 @@ const steuerung = new Steuerung({
     }
     hofFrageZu();
     aufgabeAbbrechen(); neuStart(lader.werkzeug, null); setzeZustand('fahren');
+    if (raumVor) zusammen.neuerPlatz();
   },
   tastenAn: () => zustand === 'fahren',
   los: () => {
     if (!profilId) return;
     ton.init(); vollbild(); setzeZustand('fahren');
     if (stand.willkommen) { stand.willkommen = false; sichern(); zeigeBanner(T.willkommen(WILLKOMMEN_MUENZEN)); bannerZeit = 7; ton.fanfare(); }
-    if (!stand.einfuehrung) einfStart();
+    if (!stand.einfuehrung && !raumVor) einfStart();
   },
   werkzeug: () => {
     const held = aufgaben.aktiv && aufgaben.aktiv.gehalten;
@@ -925,7 +933,7 @@ const steuerung = new Steuerung({
     melde(T.tankVoll);
     sichern();
   },
-  brett: () => { if (zustand === 'fahren' || zustand === 'fuss' || zustand === 'pause') { brettVorher = zustand === 'pause' ? pauseVorher : zustand; setzeZustand('brett'); } },
+  brett: () => { if (raumVor) steuerung.aktionen.zusammen(); else if (zustand === 'fahren' || zustand === 'fuss' || zustand === 'pause') { brettVorher = zustand === 'pause' ? pauseVorher : zustand; setzeZustand('brett'); } },
   brettZu: () => setzeZustand(brettVorher),
   raenge: () => { if (zustand === 'fahren' || zustand === 'fuss' || zustand === 'pause') { raengeVorher = zustand; setzeZustand('raenge'); } },
   raengeZu: () => setzeZustand(raengeVorher),
@@ -949,7 +957,7 @@ const steuerung = new Steuerung({
   einsteigen: () => { if (zustand === 'fuss' && nahTraktor()) setzeZustand('fahren'); },
   // v1.2 Tank leer (PLAN 19.12.2026): an der Zapfsäule Kanister kaufen (Notkanister gratis), beim Traktor einfüllen
   kanisterKaufen: () => {
-    if (zustand !== 'fuss' || !nahZapfsaeule() || stand.kanister) return;
+    if (zustand !== 'fuss' || raumVor || !nahZapfsaeule() || stand.kanister) return;
     const geschenkt = notKanister();
     if (!geschenkt) {
       if (stand.muenzen < KANISTER.preis) { melde(T.zuWenigKurz, true); return; }
@@ -974,10 +982,13 @@ const steuerung = new Steuerung({
   gatter: () => { if (zustand === 'fuss' && nahGatter()) { gatter.setze(!gatter.offen); ton.hydraulik(0); } },
   einstellungen: () => { einstVorher = zustand; setzeZustand('einstellungen'); },
   einstZu: () => setzeZustand(einstVorher),
+  zusammen: () => { if (['start', 'pause', 'fahren', 'fuss'].includes(zustand) && profilId) { zusammenVorher = zustand; setzeZustand('zusammen'); } },
+  zusammenZu: () => { if (zusammen.warte) zusammen.verlassen(); setzeZustand(zusammenVorher); },
+  mitnehmenZu: () => { if (mitnehmen.geaendert) location.reload(); else setzeZustand('einstellungen'); },
   profile: () => setzeZustand('start'),
   einfSkip: () => einfFertig()
 });
-let brettVorher = 'fahren', einstVorher = 'start', pauseVorher = 'fahren', ergebnisVorher = 'fahren', hofFrage = false;
+let zusammenVorher = 'fahren', brettVorher = 'fahren', einstVorher = 'start', pauseVorher = 'fahren', ergebnisVorher = 'fahren', hofFrage = false;
 function hofFrageZu() { hofFrage = false; setzeText('neuKnopf', T.neu); }
 
 function zeigeTon() {
@@ -1005,7 +1016,7 @@ function codeTag() {
 }
 let codeVorher = 'fahren';
 function codeOeffnen() {
-  if (zustand !== 'fahren' && zustand !== 'pause') return;
+  if (raumVor || (zustand !== 'fahren' && zustand !== 'pause')) return;
   codeTag();
   if (stand.code.ok >= CODE.proTag) { melde(T.codeGenug, true); return; }
   if (stand.code.fehl >= CODE.fehlMax) { melde(T.codeGesperrt, true); return; }
@@ -1084,6 +1095,7 @@ function fussTrifft(x, z, r) {
 }
 const fuss = new Fuss(hoehe, fussTrifft);
 for (const k of [aussen, anprobe.kamera, gestalten.kamera, fuss.kamera]) k.layers.enable(EBENE_AUSSEN);   // Scheiben und Spiegelgehäuse
+for (const k of [kamera, spiegel.rueck, aussen, fuss.kamera]) k.layers.enable(EBENE_SCHILD);
 const nahTraktor = () => Math.hypot(fuss.x - fz.x, fuss.z - fz.z) < 5;
 szene.add(fuss.kamera);   // v1.2: damit der Kanister an der Kamera sichtbar ist
 // v1.2 Zapfsäule (welt.js: rechts neben dem Tankstellen-Dach)
@@ -1092,6 +1104,47 @@ const nahZapfsaeule = () => Math.hypot(fuss.x - ZAPFSAEULE.x, fuss.z - ZAPFSAEUL
 // Notkanister: gratis, wenn der Tank leer ist und die Münzen nicht reichen
 const notKanister = () => fz.tank <= 0 && stand.muenzen < KANISTER.preis;
 const nahGatter = () => Math.hypot(fuss.x - ORTE.weide.gatter.x, fuss.z - ORTE.weide.gatter.z) < 6;
+
+// ---- Mehrspieler (PLAN Abschnitt 4): Aufgaben, Schaden, Diesel, Verstecke und Verkehr ruhen, der Spielstand bleibt unberührt ----
+const zusammen = new Zusammen({
+  szene, hoehe, stand, fz, traktor, lader, anhaenger, inhalt: $('zusammenInhalt'), anfragen: $('anfragen'),
+  name: () => verz.profile.find(p => p.id === profilId).name, rang: () => rangInfo(stand.punkte).name,
+  hindernis: () => (aufgaben.aktiv ? T.mpAufgabe : ''),
+  beginn: chef => {
+    raumVor = { tank: fz.tank, verlust: fz.verlust };
+    fz.tank = 1; fz.verlust = 0; fz.dieselAus = false; fz.motorAn = true;
+    schadenZeigen();
+    einf = null; zeigeEinf();
+    if (!chef) zusammen.o.los();   // der Öffner sieht zuerst den Code
+  },
+  schluss: text => {
+    fz.tank = raumVor.tank; fz.verlust = raumVor.verlust; raumVor = null;
+    schadenZeigen(); sichern();
+    melde(text, true);
+  },
+  los: () => { ton.init(); setzeZustand(zusammenVorher === 'fuss' || (zusammenVorher === 'pause' && pauseVorher === 'fuss') ? 'fuss' : 'fahren'); },
+  kreise: () => kreiseJetzt(), kollision: v => kollision(v), platz: nr => platzImRaum(nr),
+  nach: z => { lage(); if (z) anhaenger.setzeZustand(z); else anhaenger.folge(traktor.gruppe, fz.richtung); }
+});
+// Steht der Traktor in einem Mitspieler, kommt er auf den nächsten freien Platz (Reihenfolge je Spieler verschieden)
+function platzImRaum(nr) {
+  if (!zusammen.nah(kreiseJetzt(), 1)) return;
+  const alt = [fz.x, fz.z], altA = anhaenger.zustand(), W = ORTE.weide, inWeide = imBereich(W, ...alt);
+  const setze = (x, z) => {
+    fz.x = x; fz.z = z; lage();
+    if (anhaenger.art && anhaenger.angekuppelt) { const [fx, fzz] = fz.vorwaerts(); anhaenger.setzeZustand({ x: x - fx * 100, z: z - fzz * 100, r: fz.richtung }); anhaenger.folge(traktor.gruppe, fz.richtung); }
+  };
+  for (let d = 8; d <= 80; d += 4) for (let i = 0; i < 16; i++) {
+    const w = (i + nr * 3) * Math.PI / 8, x = alt[0] + Math.sin(w) * d, z = alt[1] + Math.cos(w) * d;
+    if ([SCHEUNE_LAGER, HALLE, WERKSTATT].some(b => imBereich(b, x, z)) || imBereich(W, x, z) !== inWeide) continue;
+    setze(x, z);
+    if (!kollision() && !zusammen.nah(kreiseJetzt(), 1)) { fz.v = 0; fz.frei = fz.luft = false; anhaenger.ya = undefined; aussenNeu = true; return; }
+  }
+  setze(...alt); anhaenger.setzeZustand(altA);
+}
+function zeigeMpKnoepfe() { for (const b of document.querySelectorAll('.nurMp')) b.hidden = !verz.einstellungen.mehrspieler; }
+zeigeMpKnoepfe();
+const mitnehmen = new Mitnehmen({ inhalt: $('mitnehmenInhalt'), verz, test: TEST, sichern: () => sichern(), baueStand, version: () => version, rang: st => rangInfo(st.punkte).name, ersetzt: () => { profilWeg = true; } });
 
 // ---- Einführung (Fahrschule) beim ersten Start eines Profils ----
 let einf = null;   // { schritt, bewegt }
@@ -1177,7 +1230,7 @@ function zeigeStart() {
 }
 
 // ---- Einstellungen ----
-let loeschFrage = null;
+let loeschFrage = null, mpTor = null;   // mpTor: Rechenaufgabe für Erwachsene
 function zeigeEinstellungen() {
   const e = $('einstInhalt'), E = verz.einstellungen;
   e.textContent = '';
@@ -1192,8 +1245,20 @@ function zeigeEinstellungen() {
   zeile(T.grafik, (() => { const b = schalter(!E.sparsam, () => { E.sparsam = !E.sparsam; grafikAnwenden(); speichereVerzeichnis(verz, TEST); zeigeEinstellungen(); }); b.textContent = E.sparsam ? T.grafikSparsam : T.grafikHoch; return b; })());
   zeile(T.verkehr, schalter(E.verkehr, () => { E.verkehr = !E.verkehr; speichereVerzeichnis(verz, TEST); zeigeEinstellungen(); }));
   zeile(T.linkshaender, schalter(E.links, () => { E.links = !E.links; document.body.classList.toggle('links', E.links); speichereVerzeichnis(verz, TEST); zeigeEinstellungen(); }));
+  const knopf = (text, klasse, klick) => { const b = document.createElement('button'); b.className = klasse; b.textContent = text; b.addEventListener('click', klick); e.appendChild(b); return b; };
+  const setze = an => { E.mehrspieler = an; mpTor = null; if (!an) zusammen.verlassen(); speichereVerzeichnis(verz, TEST); zeigeMpKnoepfe(); zeigeEinstellungen(); };
+  const neueFrage = () => { mpTor = [12 + Math.floor(Math.random() * 7), 6 + Math.floor(Math.random() * 4)]; zeigeEinstellungen(); };
+  zeile(T.mpSchalter, schalter(E.mehrspieler, () => { if (E.mehrspieler) setze(false); else if (mpTor) { mpTor = null; zeigeEinstellungen(); } else neueFrage(); }));
+  if (mpTor) {
+    const p = document.createElement('p'); p.className = 'info'; p.textContent = T.mpEltern; e.appendChild(p);
+    const i = document.createElement('input'); i.className = 'mpEingabe'; i.type = 'text'; i.inputMode = 'numeric'; i.maxLength = 3; i.autocomplete = 'off';
+    const pruefe = () => { if (Number(i.value) === mpTor[0] * mpTor[1]) setze(true); else neueFrage(); };
+    for (const t of ['keydown', 'keyup']) i.addEventListener(t, ev => { ev.stopPropagation(); if (t === 'keydown' && ev.key === 'Enter') pruefe(); });
+    zeile(T.mpRechnen(...mpTor), i);
+    knopf(T.mpEinschalten, 'zweit', pruefe);
+  }
+  knopf(T.mnTitel, 'zweit', () => setzeZustand('mitnehmen'));
   if (profilId) {
-    const knopf = (text, klasse, klick) => { const b = document.createElement('button'); b.className = klasse; b.textContent = text; b.addEventListener('click', klick); e.appendChild(b); return b; };
     knopf(T.einfuehrungNochmal, 'zweit', () => { stand.einfuehrung = false; sichern(); einfStart(); setzeZustand(einstVorher === 'start' ? 'start' : 'fahren'); });
     const frage = (art, text, tun) => knopf(loeschFrage === art ? T.wirklich : text, 'zweit warn', () => {
       if (loeschFrage !== art) { loeschFrage = art; zeigeEinstellungen(); setTimeout(() => { if (loeschFrage === art) { loeschFrage = null; if (zustand === 'einstellungen') zeigeEinstellungen(); } }, 3000); return; }
@@ -1235,7 +1300,9 @@ function setzeZustand(z) {
   $('ergebnis').hidden = z !== 'ergebnis';
   $('einstellungen').hidden = z !== 'einstellungen';
   $('raenge').hidden = z !== 'raenge';
-  for (const k of ['bilanz', 'karte', 'tipps', 'wasNeu']) $(k).hidden = z !== k;
+  for (const k of ['bilanz', 'karte', 'tipps', 'wasNeu', 'zusammen', 'mitnehmen']) $(k).hidden = z !== k;
+  if (z === 'zusammen') zusammen.zeige();
+  if (z === 'mitnehmen') mitnehmen.oeffne();
   if (z === 'start') zeigeStart();
   if (z === 'raenge') zeigeRaenge();
   if (z === 'bilanz') zeigeBilanz();
@@ -1243,7 +1310,7 @@ function setzeZustand(z) {
   if (z === 'tipps') zeigeTipp();
   if (z === 'wasNeu') zeigeNeu();
   if (z === 'brett') { abbrechenFrage = false; zeigeBrett(); einfPruefen('brett'); }
-  if (z === 'einstellungen') { loeschFrage = null; zeigeEinstellungen(); }
+  if (z === 'einstellungen') { loeschFrage = mpTor = null; zeigeEinstellungen(); }
   if (z === 'pause') {
     $('zustand').textContent = T.zustand(stand.schaden, Math.round(fz.zustand * 100)) + ' · ' + T.auftraege(stand.auftraege) +
       ' · ' + T.tuningPause(stand.tuning, Math.round(fz.tempoFaktor * 40), fz.drossel) +
@@ -1385,7 +1452,7 @@ function rauchSchritt(dt, gas) {
   traktor.klappe.rotation.x = klappeAuf;
   rauchTakt -= dt;
   // Überdrehen: dichter Rauch; Schaden ab Stufe 4 dauerhaft dünn, Stufe 5 dicker und dunkler (v0.5)
-  const schadRauch = fz.motorAn && stand.schaden >= 4;
+  const schadRauch = fz.motorAn && fz.schaden >= 4;
   if ((fz.rauch || schadRauch) && rauchTakt <= 0) {
     const oeff = traktor.auspuffOeffnungen;
     rauchTakt = (fz.rauch ? 0.09 : stand.schaden >= 5 ? 0.14 : 0.3) / oeff.length;
@@ -1423,7 +1490,7 @@ function parkSchritt(dt) {
     runde.t += dt;
     BAHN.punkte.forEach((p, i) => { if (Math.hypot(fz.x - p.x, fz.z - p.z) < 12) runde.punkte.add(i); });
     if (runde.punkte.size < BAHN.punkte.length || !amStart) return;
-    if (!stand.runde || runde.t < stand.runde) { stand.runde = Math.round(runde.t * 10) / 10; melde(T.rundeBest(runde.t)); ton.muenze(); sichern(); } else melde(T.runde(runde.t));
+    if (!raumVor && (!stand.runde || runde.t < stand.runde)) { stand.runde = Math.round(runde.t * 10) / 10; melde(T.rundeBest(runde.t)); ton.muenze(); sichern(); } else melde(T.runde(runde.t));
     runde = { t: 0, punkte: new Set() };
   } else if (amStart && fz.v > 1) { runde = { t: 0, punkte: new Set() }; melde(T.rundeLos); }
 }
@@ -1440,7 +1507,7 @@ function sprungSchritt() {
   if (a && a.sg && a.gehalten) { a.sg.loslassen('verloren'); melde(T.verloren, true); return; }
   const w = Math.round(s.weite * 10) / 10;
   if (w < 1.5) return;
-  if (w > stand.sprung) { stand.sprung = w; melde(T.sprungBest(w)); sichern(); } else melde(T.sprung(w));
+  if (!raumVor && w > stand.sprung) { stand.sprung = w; melde(T.sprungBest(w)); sichern(); } else melde(T.sprung(w));
   if (w > 20) erfolg('sprung20');
   versteckSchritt(w);
 }
@@ -1458,6 +1525,7 @@ function staub(n) {
 // Tank: Warnung ab 10 % (PLAN 16.12.2026 „v1.0 Tank“); leer = Motor aus, zu Fuss Kanister holen (v1.2, PLAN 19.12.2026)
 let tankWarn = fz.tank <= DIESEL.warn, tankLeerGemeldet = fz.tank <= 0, tankPiep = 0;
 function tankSchritt(dt) {
+  if (raumVor) { fz.tank = 1; fz.verlust = 0; }   // im Raum kein Diesel, kein Verlust
   const geraet = anhaenger.art && anhaenger.angekuppelt ? 0.3 : 0;
   fz.lastFaktor = 1 + geraet + (fz.extraWider ? 0.5 : 0) + tuningSumme(stand.tuning) * 0.04;
   if (fz.tank <= DIESEL.warn) {
@@ -1484,9 +1552,9 @@ function kompass(ziel, x, z, richtung, weg) {
 }
 function anzeigeAufgabe(x, z, richtung) {
   const a = aufgaben.aktiv;
-  setzeText('auftragKopf', a ? T.aufgabe[aufgaben.id][0] : T.aufgabenKopf);
+  setzeText('auftragKopf', raumVor ? T.mpKopf(zusammen.raum.code) : a ? T.aufgabe[aufgaben.id][0] : T.aufgabenKopf);
   if (anhaenger.angekuppelt) anhaengerHolen = false;
-  setzeText('auftragText', a ? (anhaengerHolen ? T.anhaengerAnkuppeln : a.text()) : T.keineAufgabe);
+  setzeText('auftragText', a ? (anhaengerHolen ? T.anhaengerAnkuppeln : a.text()) : raumVor ? T.mpSpieler(zusammen.anzahl) : T.keineAufgabe);
   const uhr = aufgaben.leihUhr();
   zeige('leihUhr', !!uhr);
   if (uhr) { setzeText('leihUhr', T.leihUhr(uhr.rest, uhr.kosten, uhr.verlaengert)); $('leihUhr').classList.toggle('rot', uhr.verlaengert > 0); }
@@ -1565,7 +1633,7 @@ function anzeigenFuss() {
   if (stand.kanister) kompass({ x: fz.x, z: fz.z }, fuss.x, fuss.z, fuss.gier);
   else if (fz.reserve) kompass(ZAPFSAEULE, fuss.x, fuss.z, fuss.gier);
   fuss.kanister.visible = stand.kanister;
-  const kaufen = nahZapfsaeule() && !stand.kanister;
+  const kaufen = !raumVor && nahZapfsaeule() && !stand.kanister;
   zeige('kanisterKaufen', kaufen);
   if (kaufen) {
     const gratis = notKanister(), b = $('kanisterKaufen');
@@ -1615,7 +1683,7 @@ if (TEST) {
       for (let i = 0; i < sek * 60; i++) { if (jeSchritt && jeSchritt(window.ts) === false) break; schleife(zuletzt + 1000 / 60); }
       ohneBild = false; zuletzt = performance.now();
     },
-    steuerung, bild: () => zeichne(1 / 60)
+    steuerung, bild: () => zeichne(1 / 60), zusammen, mitnehmen, baueStand
   };
 }
 
@@ -1632,9 +1700,10 @@ function schleife(jetzt) {
   if (fpsZeit > 1) { $('fps').textContent = Math.round(fpsBilder / fpsZeit); fpsBilder = 0; fpsZeit = 0; }
 
   let gas = 0;
+  if (raumVor) { const f = zustand === 'fuss' ? fuss : fz; zusammen.zeigeAndere(dt, f.x, f.z); }
   if (zustand === 'fahren' || zustand === 'fuss') {
     const zuFuss = zustand === 'fuss', px = zuFuss ? fuss.x : fz.x, pz = zuFuss ? fuss.z : fz.z;
-    verkehr.schalte(verz.einstellungen.verkehr && aufgaben.id !== 'zeitfahren', px, pz);
+    verkehr.schalte(verz.einstellungen.verkehr && !raumVor && aufgaben.id !== 'zeitfahren', px, pz);
     verkehr.schritt(dt, px, pz, zuFuss ? [...kreiseJetzt(), [fuss.x, fuss.z, 0.8]] : kreiseJetzt());
     versteckSchritt();
     naviSchritt(dt);
@@ -1663,7 +1732,7 @@ function schleife(jetzt) {
       const tempo = Math.abs(fz.v);
       fz.x = alt.x; fz.z = alt.z; fz.richtung = alt.r;
       if (!o.ballen) { lader.hub = hub0; lader.kipp = kipp0; lader.stellen(); }   // Werkzeug im Hindernis
-      if (!o.ballen && tempo > 0.8 && imSpiel(fz.x, fz.z)) ton.anstoss();   // v2.0: im Spielgelände nie Schaden
+      if (!o.ballen && tempo > 0.8 && (raumVor || imSpiel(fz.x, fz.z))) ton.anstoss();   // v2.0: im Spielgelände nie Schaden
       else if (!o.ballen && tempo > 0.8) {
         ton.anstoss(); anstossZeit = 1.2;
         const r = aufgaben.aktiv ? aufgaben.aktiv.anstoss(tempo) : null;
@@ -1677,6 +1746,7 @@ function schleife(jetzt) {
       if (anhaenger.angekuppelt) anhaenger.setzeZustand(altA);
       break;
     }
+    if (raumVor && zusammen.rempeln(dt)) ton.anstoss();
     sprungSchritt();
     parkSchritt(dt);
     getriebe.automatik(dt, fz.v, fz.drehzahlRad, ein.gas);
@@ -1695,6 +1765,7 @@ function schleife(jetzt) {
     if (aufgaben.aktiv && aufgaben.aktiv.fertig) abschluss();
   } else if (zustand === 'fuss') {
     fuss.schritt(dt);
+    if (raumVor) zusammen.ausweichen(fuss, fussTrifft);
     ctx.gekippt = anhaenger.schritt(dt);
     ereignisse(aufgaben.schritt(dt, ctx));
     ton.motor(fz.motorAn ? fz.drehzahl : 0, 0);
@@ -1710,6 +1781,7 @@ function schleife(jetzt) {
     ton.motor(0, 0);
     lage();
   }
+  if (raumVor) zusammen.sende(dt, zustand === 'fahren');
   if (zustand === 'karte') karteZeichnen();
   meldungZeit -= dt;
   if (meldungZeit <= 0) $('meldung').hidden = true;

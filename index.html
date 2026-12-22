@@ -427,6 +427,16 @@ body.handy #gRechts .gAktion{padding:.4rem .8rem}
 body.handy #leiste{display:flex;top:1rem;left:50%;gap:.4rem}
 body.handy #leiste .knopf{width:44px;height:44px}
 body.handy.anprobe #leiste,body.handy.gestalten #leiste,body.handy.fuss #leiste{display:none}
+/* Mehrspieler und Spielstand mitnehmen */
+.stapel{display:flex;flex-direction:column;gap:.7rem}
+.mpCode{font-size:3.6rem;font-weight:700;letter-spacing:.25em;text-indent:.25em;text-align:center;line-height:1}
+.mpText{font-weight:700}
+.mpListe{display:flex;flex-wrap:wrap;gap:.4rem}
+.mpListe span{background:var(--sand);border-radius:1rem;padding:.3rem .8rem;font-weight:600}
+.mpEingabe{font:700 2rem Barlow,system-ui,sans-serif;text-align:center;letter-spacing:.2em;padding:.6rem;border-radius:.7rem;border:2px solid var(--holz);background:#fff;color:#15191e;width:8rem;min-width:0}
+#anfragen{position:fixed;left:50%;top:.8rem;transform:translateX(-50%);z-index:12;display:flex;flex-direction:column;gap:.5rem;max-width:94vw}
+#anfragen .anfrage{display:flex;align-items:center;gap:.6rem;background:var(--papier);color:var(--tinte);border:.25rem solid var(--holz);border-radius:1.2rem;padding:.5rem .8rem;font-size:1.2rem;font-weight:700}
+#anfragen button{font-size:1.1rem;padding:.5rem .8rem}
 </style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}
@@ -575,6 +585,7 @@ body.handy.anprobe #leiste,body.handy.gestalten #leiste,body.handy.fuss #leiste{
     <div id="rangliste" hidden></div>
     <button class="gross" id="losKnopf" data-aktion="los" data-text="losfahren"></button>
     <div class="zeile">
+      <button class="zweit nurMp" data-aktion="zusammen" data-text="mpTitel" hidden></button>
       <button class="zweit" data-aktion="einstellungen" data-text="einstellungen"></button>
     </div>
     <p class="info" data-text="hinweisTon"></p>
@@ -660,6 +671,23 @@ body.handy.anprobe #leiste,body.handy.gestalten #leiste,body.handy.fuss #leiste{
   </div>
 </div>
 
+<div id="zusammen" class="decke" hidden>
+  <div class="karte">
+    <h1 data-text="mpTitel"></h1>
+    <div id="zusammenInhalt" class="stapel"></div>
+    <button class="zweit" data-aktion="zusammenZu" data-text="zurueck"></button>
+  </div>
+</div>
+<div id="anfragen" role="status"></div>
+
+<div id="mitnehmen" class="decke" hidden>
+  <div class="karte">
+    <h1 data-text="mnTitel"></h1>
+    <div id="mitnehmenInhalt" class="stapel"></div>
+    <button class="gross" data-aktion="mitnehmenZu" data-text="zurueck"></button>
+  </div>
+</div>
+
 <div id="codeFenster" class="decke" hidden>
   <div class="karte">
     <h1 data-text="codeTitel"></h1>
@@ -674,6 +702,7 @@ body.handy.anprobe #leiste,body.handy.gestalten #leiste,body.handy.fuss #leiste{
   <div class="karte">
     <div class="kopfzeile"><h1 data-text="pause"></h1><button class="iKnopf" data-aktion="tipps" aria-label="Tipps und Tricks">i</button></div>
     <button class="gross" data-aktion="weiter" data-text="weiter"></button>
+    <button class="zweit nurMp" data-aktion="zusammen" data-text="mpTitel" hidden></button>
     <div class="zeile">
       <button class="zweit" data-aktion="brett" data-text="brettTitel"></button>
       <button class="zweit" id="neuKnopf" data-aktion="neu" data-text="neu"></button>

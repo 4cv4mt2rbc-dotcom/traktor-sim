@@ -46,7 +46,8 @@ export function ladeVerzeichnis(test) {
     links: e.links === true,
     tipp: Number.isInteger(e.tipp) && e.tipp >= 0 && e.tipp < 50 ? e.tipp : 0,   // v2.0 zuletzt gezeigter Tipp
     verkehr: e.verkehr !== false,   // v2.0 Autos auf der Ringstrasse
-    sparsam: e.sparsam === true   // v2.0 Grafik „Hoch / Sparsam“
+    sparsam: e.sparsam === true,   // v2.0 Grafik „Hoch / Sparsam“
+    mehrspieler: e.mehrspieler === true   // Mehrspieler: nur wenn ein Erwachsener ihn eingeschaltet hat
   };
   return v;
 }
