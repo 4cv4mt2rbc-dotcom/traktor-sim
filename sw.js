@@ -1,6 +1,6 @@
 // Offline (PLAN 16.12.2026 „v1.0 Offline“): alle Dateien des Spiels im Gerät zwischenspeichern.
 // Netz zuerst (immer die neueste Version), ohne Netz aus dem Zwischenspeicher. Es wird nichts hochgeladen.
-const CACHE = 'traktor-sim-2.2';
+const CACHE = 'traktor-sim-2.3';
 const DATEIEN = [
   './', './index.html', './version.json', './manifest.webmanifest',
   './icons/icon-180.png', './icons/icon-192.png', './icons/icon-512.png',

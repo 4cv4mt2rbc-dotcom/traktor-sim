@@ -96,7 +96,8 @@ function baueModell(a) {
   gelenk.position.copy(lader.gelenk.position);
   for (const w of WERKZEUGE) { werkzeuge[w] = netz([abnehmen(modelle[w]), lader.traeger.clone()], false); werkzeuge[w].visible = false; gelenk.add(werkzeuge[w]); }
   lader.schwinge.remove(lader.gelenk);
-  const schwinge = halter(lader.schwinge, netz([abnehmen(lader.schwinge)], false));
+  const dreh = { position: lader.schwinge.position.clone(), scale: lader.schwinge.scale.clone() };   // Drehpunkt merken: abnehmen setzt ihn auf 0
+  const schwinge = halter(dreh, netz([abnehmen(lader.schwinge)], false));
   schwinge.add(gelenk);
   gruppe.add(schwinge, netz([t.gruppe], true, bemalt, bildMat));
   const arm = -gelenk.position.z;
