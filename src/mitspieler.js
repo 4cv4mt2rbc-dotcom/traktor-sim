@@ -115,6 +115,18 @@ function anhaengerNetz(art) {
   return n;
 }
 
+// Kind zu Fuss: einfache Figur mit Helm in der Farbe des Traktors, ein Netz
+function baueFigur(helm) {
+  const g = new THREE.Group(), teil = (geo, f, x, y, z = 0) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: f })); m.position.set(x, y, z); g.add(m); };
+  for (const s of [-1, 1]) { teil(new THREE.CapsuleGeometry(0.085, 0.5, 3, 8), 0x3b4a63, s * 0.11, 0.34); teil(new THREE.CapsuleGeometry(0.06, 0.4, 3, 8), 0xf4d21f, s * 0.27, 0.92); }
+  teil(new THREE.CapsuleGeometry(0.19, 0.32, 4, 12), 0xf4d21f, 0, 0.92);   // Warnweste
+  teil(new THREE.SphereGeometry(0.15, 14, 10), 0xe3b78f, 0, 1.37);
+  teil(new THREE.SphereGeometry(0.18, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), helm, 0, 1.4);
+  teil(new THREE.BoxGeometry(0.2, 0.025, 0.14), helm, 0, 1.41, -0.2);
+  const n = new THREE.Mesh(netz([g], true).children[0].geometry, LACK); n.castShadow = true;
+  return n;
+}
+
 function schild(name, rang) {
   const c = document.createElement('canvas'); c.width = 512; c.height = 144;
   const x = c.getContext('2d'); x.fillStyle = 'rgba(15,18,21,.78)'; x.beginPath(); x.roundRect(4, 4, 504, 136, 30); x.fill();
@@ -140,12 +152,13 @@ export class Mitspieler {
     this.schild.position.y = 3.9 * this.m.masse.s + this.m.masse.hub;
     this.gruppe.add(this.schild);
     this.gruppe.visible = false;
-    this.wagen = null; this.wagenNr = 0;
+    this.wagen = null; this.wagenNr = 0; this.figur = null; this.fuss = null;
     szene.add(this.gruppe);
   }
   weg() {
     this.szene.remove(this.gruppe);
     if (this.wagen) this.szene.remove(this.wagen);
+    if (this.figur) { this.szene.remove(this.figur); this.figur.children[0].geometry.dispose(); }
     this.gruppe.traverse(o => { if (o.isMesh) o.geometry.dispose(); });
     this.m.tex.dispose(); this.m.bildMat.dispose(); this.schild.material.map.dispose(); this.schild.material.dispose();
     this.entfernt = true;
@@ -175,11 +188,36 @@ export class Mitspieler {
     this.proben.push(d); this.empfang = performance.now();
     if (this.proben.length > 30) this.proben.shift();
   }
+  // Standort zu Fuss [x, z, Blickrichtung] oder null (sitzt im Traktor)
+  zuFuss(d) {
+    if (d === null) { this.fuss = null; return; }
+    if (!Array.isArray(d) || d.length !== 3 || !d.every(Number.isFinite)) return;
+    if (!this.figur) {
+      this.figur = new THREE.Group(); this.figur.visible = false;
+      this.fussSchild = new THREE.Sprite(this.schild.material); this.fussSchild.layers.set(EBENE_SCHILD); this.fussSchild.renderOrder = 6; this.fussSchild.position.y = 2.2;
+      this.figur.add(baueFigur(farbeVon(this.aussehen)), this.fussSchild); this.szene.add(this.figur);
+    }
+    this.fuss = d;
+  }
+  zeigeFigur(dt, blickX, blickZ, da) {
+    this.schild.visible = !(da && this.fuss);   // der Name steht beim Kind
+    const f = this.figur, d = this.fuss;
+    if (!f) return;
+    if (!d || !da) { f.visible = false; return; }
+    const neu = !f.visible || Math.hypot(d[0] - f.position.x, d[1] - f.position.z) > 12, k = neu ? 1 : Math.min(1, dt * 9);
+    const x = f.position.x + (d[0] - f.position.x) * k, z = f.position.z + (d[1] - f.position.z) * k, dr = d[2] - f.rotation.y;
+    f.visible = true;
+    f.position.set(x, this.hoehe(x, z), z); f.rotation.y += Math.atan2(Math.sin(dr), Math.cos(dr)) * k;
+    const gr = Math.max(0.6, Math.min(6, Math.hypot(x - blickX, z - blickZ) / 22));
+    this.fussSchild.scale.set(4.2 * gr, 1.18 * gr, 1); this.fussSchild.position.y = 1.75 + 0.6 * gr;
+  }
   // blickX, blickZ: Ort des Betrachters (Grösse des Namensschilds)
   zeige(dt, blickX, blickZ) {
     const p = this.proben, zeit = performance.now() - this.versatz - PUFFER;
     if (!p.length) return;
-    if (performance.now() - this.empfang > STILL) { this.jetzt = null; this.gruppe.visible = false; if (this.wagen) this.wagen.visible = false; return; }
+    const da = performance.now() - this.empfang <= STILL;
+    this.zeigeFigur(dt, blickX, blickZ, da);
+    if (!da) { this.jetzt = null; this.gruppe.visible = false; if (this.wagen) this.wagen.visible = false; return; }
     while (p.length > 2 && p[1][0] <= zeit) p.shift();
     const q = p[0], w = p[1] || q, spanne = w[0] - q[0], letzte = p[p.length - 1];
     let d;

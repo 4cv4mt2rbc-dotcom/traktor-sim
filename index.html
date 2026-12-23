@@ -437,6 +437,12 @@ body.handy.anprobe #leiste,body.handy.gestalten #leiste,body.handy.fuss #leiste{
 #anfragen{position:fixed;left:50%;top:.8rem;transform:translateX(-50%);z-index:12;display:flex;flex-direction:column;gap:.5rem;max-width:94vw}
 #anfragen .anfrage{display:flex;align-items:center;gap:.6rem;background:var(--papier);color:var(--tinte);border:.25rem solid var(--holz);border-radius:1.2rem;padding:.5rem .8rem;font-size:1.2rem;font-weight:700}
 #anfragen button{font-size:1.1rem;padding:.5rem .8rem}
+#anfragen button:disabled{opacity:.45}
+#rennZahl{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:9;font-size:9rem;font-weight:700;line-height:1;color:#ffd34d;-webkit-text-stroke:.3rem #15191e;paint-order:stroke fill;pointer-events:none}
+.rennListe{display:grid;grid-template-columns:auto 1fr auto auto;gap:.3rem .9rem;align-items:baseline;font-size:1.15rem;font-weight:600}
+.rennListe .zahl{text-align:right;font-variant-numeric:tabular-nums}
+.rennListe .info{font-size:.95rem}
+#zusammen h2{margin:.4rem 0 0;font-size:1.4rem}
 </style>
 <script type="importmap">
 {"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}
@@ -679,6 +685,7 @@ body.handy.anprobe #leiste,body.handy.gestalten #leiste,body.handy.fuss #leiste{
   </div>
 </div>
 <div id="anfragen" role="status"></div>
+<div id="rennZahl" role="status" hidden></div>
 
 <div id="mitnehmen" class="decke" hidden>
   <div class="karte">

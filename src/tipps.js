@@ -13,6 +13,8 @@ export const TIPPS = [
   ['Dein Lieblingstraktor', 'In der Werkstatt stellst du ihn selbst zusammen: Lackierung, eigene Farben, Emblem und Text. Umgestalten ist immer gratis.']
 ];
 export const NEU = [
+  'Wettrennen im Funpark: bis zu 5 Kinder, mit Countdown und Rangliste (unter „Zusammen fahren“)',
+  'Zusammen fahren zeigt den weitesten Sprung und Kinder, die zu Fuss unterwegs sind',
   'Zusammen fahren: bis zu 5 Kinder in derselben Welt, jedes mit dem eigenen Traktor. Ein Erwachsener schaltet es in den Einstellungen ein',
   'Spielstand mitnehmen: alle Profile als Datei sichern und auf einem anderen Gerät laden',
   'Neue Werkstatt: Traktoren, Tuning und Geräte mit Bild ansehen, kaufen, mieten oder Geld leihen',

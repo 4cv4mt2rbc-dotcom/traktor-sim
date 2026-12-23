@@ -849,6 +849,7 @@ const steuerung = new Steuerung({
       return;
     }
     hofFrageZu();
+    zusammen.rennen.aufgeben();
     aufgabeAbbrechen(); neuStart(lader.werkzeug, null); setzeZustand('fahren');
     if (raumVor) zusammen.neuerPlatz();
   },
@@ -869,6 +870,7 @@ const steuerung = new Steuerung({
     if (lader.wechsle(neu)) { lader.setzeSand(false); melde(T[neu]); }
   },
   anhaenger: () => {
+    if (zusammen.rennen.faehrt()) { melde(T.rnNicht, true); return; }
     if (anhaenger.art && !anhaenger.angekuppelt) { melde(T.erstAnkuppeln, true); return; }
     if (!imStand()) { melde(T.anhaengerNurStand, true); return; }
     if (anhaenger.anzahlBallen > 0 || anhaenger.sand > 0 || anhaenger.wasser > 0 || (aufgaben.id === 'kuehe' && aufgaben.aktiv.phase !== 'laden')) { melde(T.anhaengerNichtLeer, true); return; }
@@ -950,6 +952,7 @@ const steuerung = new Steuerung({
   ergebnisZu: () => setzeZustand(ergebnisVorher),
   aussteigen: () => {
     if (zustand !== 'fahren' || !imStand()) return;
+    if (zusammen.rennen.faehrt()) { melde(T.rnNicht, true); return; }
     fz.v = 0;
     fuss.start(fz);
     setzeZustand('fuss');
@@ -1106,6 +1109,7 @@ const notKanister = () => fz.tank <= 0 && stand.muenzen < KANISTER.preis;
 const nahGatter = () => Math.hypot(fuss.x - ORTE.weide.gatter.x, fuss.z - ORTE.weide.gatter.z) < 6;
 
 // ---- Mehrspieler (PLAN Abschnitt 4): Aufgaben, Schaden, Diesel, Verstecke und Verkehr ruhen, der Spielstand bleibt unberührt ----
+let gehtZuFuss = false, rennAnhaenger = null;   // rennAnhaenger: während des Rennens weggestellt
 const zusammen = new Zusammen({
   szene, hoehe, stand, fz, traktor, lader, anhaenger, inhalt: $('zusammenInhalt'), anfragen: $('anfragen'),
   name: () => verz.profile.find(p => p.id === profilId).name, rang: () => rangInfo(stand.punkte).name,
@@ -1124,11 +1128,32 @@ const zusammen = new Zusammen({
   },
   los: () => { ton.init(); setzeZustand(zusammenVorher === 'fuss' || (zusammenVorher === 'pause' && pauseVorher === 'fuss') ? 'fuss' : 'fahren'); },
   kreise: () => kreiseJetzt(), kollision: v => kollision(v), platz: nr => platzImRaum(nr),
+  fussOrt: () => (gehtZuFuss ? [fuss.x, fuss.z, fuss.gier] : null),
+  // Wettrennen (rennen.js)
+  aufstellen: p => {
+    setzeZustand('fahren');   // zuerst Anprobe, Gestalten oder Fussweg sauber beenden
+    setzeRueck(false); setzeNavi(null);
+    if (!rennAnhaenger) rennAnhaenger = { art: anhaenger.art, an: anhaenger.angekuppelt, lage: anhaenger.zustand() };
+    anhaenger.waehle(null);
+    fz.reset(p.x, p.z, p.r); getriebe.gang = 1; lader.hub = 0; lader.kipp = 0; lader.stellen(); lage();
+    zusammen.neuerPlatz(); zusammen.ruhe = 0; aussenNeu = true; imPark = true;
+    if (document.hidden) setzeZustand('pause');
+  },
+  zurueck: () => {
+    const v = rennAnhaenger; rennAnhaenger = null;
+    if (!v || !v.art || anhaenger.art) return;
+    lage(); anhaenger.waehle(v.art, traktor.gruppe, fz.richtung, ladeY());
+    if (!v.an) { anhaenger.setzeZustand(v.lage); anhaenger.abkuppeln(); }
+    else if (kollisionAnhaenger() || zusammen.nah(kreiseJetzt(), 0.5)) platzImRaum(1, true);
+  },
+  rennenFertig: () => { ton.fanfare(); if (zustand === 'fahren' || zustand === 'fuss') steuerung.aktionen.zusammen(); },
+  melde: (t, s) => melde(t, s), banner: t => { zeigeBanner(t); ton.fanfare(); }, piep: los => ton.toene([[los ? 880 : 440, 0, los ? 0.5 : 0.18, 0.14, 'triangle']]),
+  zahl: t => { $('rennZahl').hidden = !t; $('rennZahl').textContent = t; },
   nach: z => { lage(); if (z) anhaenger.setzeZustand(z); else anhaenger.folge(traktor.gruppe, fz.richtung); }
 });
 // Steht der Traktor in einem Mitspieler, kommt er auf den nächsten freien Platz (Reihenfolge je Spieler verschieden)
-function platzImRaum(nr) {
-  if (!zusammen.nah(kreiseJetzt(), 1)) return;
+function platzImRaum(nr, immer) {
+  if (!immer && !zusammen.nah(kreiseJetzt(), 1)) return;
   const alt = [fz.x, fz.z], altA = anhaenger.zustand(), W = ORTE.weide, inWeide = imBereich(W, ...alt);
   const setze = (x, z) => {
     fz.x = x; fz.z = z; lage();
@@ -1280,7 +1305,8 @@ function setzeZustand(z) {
   }
   if (zustand === 'fuss' && z !== 'fuss') fuss.stop();
   // v2.0: nach Pause, Brett oder Ergebnis dort weiter, wo man war (auch zu Fuss)
-  if (z === 'fuss') fuss.aktiv = true;
+  if (z === 'fuss') fuss.aktiv = gehtZuFuss = true;
+  if (z === 'fahren') gehtZuFuss = false;
   if (z === 'pause' && (zustand === 'fahren' || zustand === 'fuss')) pauseVorher = zustand;
   if (z === 'ergebnis') ergebnisVorher = zustand === 'fuss' ? 'fuss' : 'fahren';
   if (z !== 'pause' && hofFrage) hofFrageZu();
@@ -1484,7 +1510,7 @@ function parkSchritt(dt) {
   const drin = imSpiel(fz.x, fz.z);
   if (drin && !imPark) melde(T.parkRein);
   imPark = drin;
-  if (!drin) { runde = null; return; }
+  if (!drin || zusammen.rennen.faehrt()) { runde = null; return; }
   const s = BAHN.start, amStart = Math.abs(fz.x - s.x) < 2.5 && Math.abs(fz.z - s.z) < 7;
   if (runde) {
     runde.t += dt;
@@ -1507,6 +1533,7 @@ function sprungSchritt() {
   if (a && a.sg && a.gehalten) { a.sg.loslassen('verloren'); melde(T.verloren, true); return; }
   const w = Math.round(s.weite * 10) / 10;
   if (w < 1.5) return;
+  if (raumVor) zusammen.sprung(w);
   if (!raumVor && w > stand.sprung) { stand.sprung = w; melde(T.sprungBest(w)); sichern(); } else melde(T.sprung(w));
   if (w > 20) erfolg('sprung20');
   versteckSchritt(w);
@@ -1552,13 +1579,15 @@ function kompass(ziel, x, z, richtung, weg) {
 }
 function anzeigeAufgabe(x, z, richtung) {
   const a = aufgaben.aktiv;
-  setzeText('auftragKopf', raumVor ? T.mpKopf(zusammen.raum.code) : a ? T.aufgabe[aufgaben.id][0] : T.aufgabenKopf);
+  setzeText('auftragKopf', raumVor ? zusammen.rennen.kopf() || T.mpKopf(zusammen.raum.code) : a ? T.aufgabe[aufgaben.id][0] : T.aufgabenKopf);
   if (anhaenger.angekuppelt) anhaengerHolen = false;
-  setzeText('auftragText', a ? (anhaengerHolen ? T.anhaengerAnkuppeln : a.text()) : raumVor ? T.mpSpieler(zusammen.anzahl) : T.keineAufgabe);
+  setzeText('auftragText', a ? (anhaengerHolen ? T.anhaengerAnkuppeln : a.text()) : raumVor ? (zusammen.rennen.aktiv ? zusammen.rennen.text() : T.mpSpieler(zusammen.anzahl)) : T.keineAufgabe);
   const uhr = aufgaben.leihUhr();
   zeige('leihUhr', !!uhr);
   if (uhr) { setzeText('leihUhr', T.leihUhr(uhr.rest, uhr.kosten, uhr.verlaengert)); $('leihUhr').classList.toggle('rot', uhr.verlaengert > 0); }
-  if (naviRoute) kompass(naechster(naviRoute), x, z, richtung, laenge(naviRoute));   // Navi geht vor
+  const rennZiel = zusammen.rennen.ziel();
+  if (rennZiel) kompass(rennZiel, x, z, richtung);
+  else if (naviRoute) kompass(naechster(naviRoute), x, z, richtung, laenge(naviRoute));   // Navi geht vor
   else kompass(aufgabenZiel(), x, z, richtung);
 }
 function anzeigen() {
@@ -1712,6 +1741,7 @@ function schleife(jetzt) {
   }
   if (zustand === 'fahren') {
     const ein = steuerung.schritt(dt);
+    if (zusammen.rennen.gesperrt) { ein.gas = 0; fz.v = 0; }   // Countdown
     gas = ein.gas || 0;
     // Hydraulik nur mit laufendem Motor
     const hub0 = lader.hub, kipp0 = lader.kipp;
@@ -1781,7 +1811,7 @@ function schleife(jetzt) {
     ton.motor(0, 0);
     lage();
   }
-  if (raumVor) zusammen.sende(dt, zustand === 'fahren');
+  if (raumVor) { zusammen.sende(dt, zustand === 'fahren'); zusammen.rennen.schritt(); }
   if (zustand === 'karte') karteZeichnen();
   meldungZeit -= dt;
   if (meldungZeit <= 0) $('meldung').hidden = true;
