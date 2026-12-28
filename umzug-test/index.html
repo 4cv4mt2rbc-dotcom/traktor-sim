@@ -122,7 +122,11 @@ function leere() { $('knoepfe').replaceChildren(); $('datei').replaceChildren();
 function umzug() {
   const p = profile(), symbol = navigator.standalone === true;   // iPhone und iPad: das Symbol hat einen eigenen Speicher, ein zweites Fenster hilft dort nicht
   leere();
-  if (p && !p.length && !symbol) { $('text').textContent = 'Traktor-Sim hat eine neue Adresse. Es geht gleich weiter ...'; location.replace(NEU + '/'); return; }
+  if (p && !p.length && !symbol) {   // nicht still weiterleiten: der Hof kann im Symbol oder in einem anderen Browser liegen
+    $('text').textContent = 'Traktor-Sim hat eine neue Adresse. Hier liegt kein Spielstand.';
+    el($('knoepfe'), 'p', '', 'Spielst du sonst über das Symbol am Home-Bildschirm oder in einem anderen Browser? Dann öffne Traktor-Sim dort, damit dein Hof mitkommt.');
+    knopf('Zum neuen Spiel', 'gross', () => location.replace(NEU + '/')); return;
+  }
   if (!p) { $('text').textContent = 'Der Spielstand hier ist nicht lesbar. Bitte einen Erwachsenen fragen.'; knopf('Zum neuen Spiel ohne Umzug', '', () => location.assign(NEU + '/')); return; }
   const namen = p.map(q => q.name).join(', ');
   if (symbol) {
