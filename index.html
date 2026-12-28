@@ -2,759 +2,161 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Traktor-Sim</title>
-<meta name="claude:search" content="Traktor-Simulator für Kinder im Browser: aus der Fahrerkabine über einen Hof, Felder, Weide, Wald und Strassen fahren und Aufgaben erledigen. Bedienung per Touch mit Lenkschieber, Gas- und Bremspedal, Gangtasten sowie Automatik oder Manuell. Profile, Rang, Werkstatt, Geräte leihen oder kaufen.">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Traktor-Sim">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Traktor-Sim zieht um</title>
+<meta name="robots" content="noindex">
 <meta name="theme-color" content="#0f1215">
-<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
+<!-- Umzugsseite für die alte Adresse (GitHub Pages), ersetzt dort ab Schritt 7 das Spiel (CloudRepo docs/TRAKTOR_UMZUG.md).
+     Liegt dort im Wurzelordner neben icons/ und vendor/barlow/. Sie liest die Spielstände nur, geändert oder gelöscht wird nichts;
+     neu ist allein der Merker „traktor-sim:umgezogen“. Kein Server: Übergabe von Fenster zu Fenster, Empfang in src/umzug.js. -->
 <style>
-/* Schrift Barlow (OFL) lokal im Ordner vendor/ (v1.0 offline, kein Tracking) */
-@font-face{font-family:Barlow;font-style:normal;font-weight:500;font-display:swap;src:url(vendor/barlow/barlow-latin-500-normal.woff2) format('woff2')}
-@font-face{font-family:Barlow;font-style:normal;font-weight:600;font-display:swap;src:url(vendor/barlow/barlow-latin-600-normal.woff2) format('woff2')}
-@font-face{font-family:Barlow;font-style:normal;font-weight:700;font-display:swap;src:url(vendor/barlow/barlow-latin-700-normal.woff2) format('woff2')}
-:root{color-scheme:dark}
-html{font-size:clamp(9px,1.95vh,16px)}
-html.handy{font-size:clamp(9px,1.29vw,12px)} /* v2.0 F7: am Handy zählt die Breite */
-*{box-sizing:border-box;min-width:0}
-html,body{margin:0;height:100%;overflow:hidden;background:#0f1215;color:#fff;font-family:Barlow,system-ui,sans-serif;
-  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:none}
-#bild{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-button{font:inherit;color:inherit;cursor:pointer;border:0;touch-action:none}
-button:disabled{cursor:default}
-button:focus-visible{outline:3px solid #ffd34d;outline-offset:2px}
+@font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(vendor/barlow/barlow-latin-500-normal.woff2) format('woff2')}
+@font-face{font-family:Barlow;font-weight:700;font-display:swap;src:url(vendor/barlow/barlow-latin-700-normal.woff2) format('woff2')}
+*{box-sizing:border-box}
 [hidden]{display:none!important}
-.knopf{background:rgba(22,25,30,.86);border-radius:.9rem;display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px}
-.knopf.aus{opacity:.55}
-.knopf svg{width:1.8rem;height:1.8rem}
-.karte{background:rgba(255,255,255,.94);color:#15191e;border-radius:.9rem}
-/* Oben links: Aufgabe (antippen = Aufgaben-Brett) und Rang */
-#obenLinks{position:fixed;left:calc(4rem + env(safe-area-inset-left));top:1rem;width:19rem;display:flex;flex-direction:column;gap:.4rem}
-#auftrag{padding:.75rem 1rem;display:flex;gap:.8rem;align-items:center;cursor:pointer}
-#auftrag .kopf{font-size:.9rem;font-weight:600;color:#4a5263;display:flex;align-items:center;gap:.4rem}
-#auftrag .kopf::after{content:"▾";font-size:.8rem}
-#auftragText{font-size:1.2rem;font-weight:700;line-height:1.1}
-#leihUhr{font-size:.85rem;font-weight:700;color:#2b6cb0;margin-top:.2rem}
-#leihUhr.rot{color:#c0392b}
-#auftrag.fertig{background:#e6f6e9}
-#kompass{flex:none;width:3.4rem;display:flex;flex-direction:column;align-items:center;gap:.2rem;font-size:.85rem;font-weight:600}
-#pfeil{width:2.4rem;height:2.4rem}
-#rang{padding:.45rem .8rem;font-size:.85rem;font-weight:700}
-#rangKopf{display:flex;justify-content:space-between;gap:.5rem}
-#rangText{color:#4a5263;font-weight:600}
-#rangBalken{height:.45rem;border-radius:.25rem;background:#dfe3e8;overflow:hidden;margin-top:.25rem}
-#rangBalken div{height:100%;width:0;background:#e0a800;transition:width .4s}
-#rang.minus #rangText{color:#c0392b}
-#rang{cursor:pointer}
-#rangKopf #rangName::after{content:" ▾";font-size:.75rem}
-/* Rang-Übersicht (Rang antippen) */
-#raenge .karte{width:min(30rem,94vw);max-height:94vh;overflow:auto}
-#raengeListe{display:flex;flex-direction:column;gap:.15rem}
-#raengeListe .gruppe{font-weight:700;margin-top:.4rem;color:#4a5263}
-#raengeListe .stufe{display:flex;justify-content:space-between;padding:.3rem .6rem;border-radius:.5rem;font-size:1.05rem}
-#raengeListe .stufe.erreicht{color:#2e7d32}
-#raengeListe .stufe.offen{color:#8a92a0}
-#raengeListe .stufe.jetzt{background:#fff3c4;color:#15191e;font-weight:700;box-shadow:inset 0 0 0 2px #e0a800}
-#leiste{position:fixed;top:1rem;left:calc(50% + 3.5rem);transform:translateX(-50%);display:flex;gap:.5rem}
-#leiste .knopf{width:3.6rem;height:3.2rem;font-size:1.3rem;font-weight:700;color:#ffd34d}
-#pause{position:fixed;right:calc(4rem + env(safe-area-inset-right));top:1rem;width:3.2rem;height:3.2rem}
-/* Lenkschieber links unten: Knopf folgt --lenk (-1 links .. 1 rechts), Mitte markiert */
-#lenkschieber{position:fixed;left:calc(2rem + env(safe-area-inset-left));bottom:1.4rem;width:19rem;height:5.6rem;border-radius:2.8rem;
-  background:rgba(22,25,30,.86);touch-action:none;box-shadow:inset 0 .2rem .6rem rgba(0,0,0,.6)}
-#lenkschieber::before{content:"";position:absolute;left:1.4rem;right:1.4rem;top:50%;height:.35rem;margin-top:-.175rem;border-radius:.2rem;background:#3b4047}
-#lenkschieber::after{content:"";position:absolute;left:50%;top:1rem;bottom:1rem;width:.2rem;margin-left:-.1rem;background:#6b727c}
-#lenkknopf{--lenk:0;position:absolute;top:.4rem;left:50%;width:4.8rem;height:4.8rem;margin-left:-2.4rem;border-radius:50%;
-  background:#e3e7ee;box-shadow:0 .3rem .7rem rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;
-  transform:translateX(calc(var(--lenk) * 7.1rem));z-index:1;pointer-events:none}
-#lenkknopf svg{width:2.6rem;height:2.6rem}
-#lenkschieber.aktiv #lenkknopf{background:#ffd34d}
-#armaturen{position:fixed;left:50%;bottom:1rem;transform:translateX(-50%);width:25rem;padding:.75rem 1.1rem;border-radius:1rem;background:#0f1215;display:flex;justify-content:space-between;align-items:center;gap:.8rem}
-.klein{font-size:.85rem;color:#b9c0ca}
-#tempo{font-size:2.5rem;font-weight:700;line-height:1}
-#gang{font-size:2.5rem;font-weight:700;line-height:1;color:#ffd34d}
-.balken{width:9rem;height:.5rem;border-radius:.25rem;background:#2b3138;overflow:hidden;margin:.25rem 0}
-#drehBalken{height:100%;width:0;background:#5cc96b;transition:width .1s}
-#drehBalken.rot{background:#e5483b}
-#tankAnz{display:flex;flex-direction:column;align-items:center;gap:.2rem}
-#tankAnz svg{width:1.4rem;height:1.4rem}
-#tankBalken{width:4rem}
-#tankBalken div{height:100%;width:100%;background:#e0a800}
-#tankAnz.warn svg path{fill:#e5483b}
-#tankAnz.warn{animation:warnblink 1.2s infinite;border-radius:.4rem}
-/* Lader-Hebel rechts über den Pedalen: Knauf folgt --hebel (-1 unten .. 1 oben), federt in die Mitte */
-#hebel{position:fixed;right:calc(1.2rem + env(safe-area-inset-right));bottom:13.4rem;display:flex;gap:.8rem}
-.hebel{position:relative;width:4.6rem;height:10.5rem;border-radius:2.3rem;background:rgba(22,25,30,.86);touch-action:none;
-  box-shadow:inset 0 .2rem .6rem rgba(0,0,0,.6)}
-.hebel::before{content:"";position:absolute;top:1.2rem;bottom:1.2rem;left:50%;width:.35rem;margin-left:-.175rem;border-radius:.2rem;background:#3b4047}
-.hebel::after{content:"";position:absolute;top:50%;left:1rem;right:1rem;height:.2rem;margin-top:-.1rem;background:#6b727c}
-.hebel .knauf{--hebel:0;position:absolute;left:.4rem;top:50%;width:3.8rem;height:3.8rem;margin-top:-1.9rem;border-radius:50%;background:#e3e7ee;
-  box-shadow:0 .3rem .7rem rgba(0,0,0,.5);transform:translateY(calc(var(--hebel) * -3.15rem));z-index:1;pointer-events:none;
-  display:flex;align-items:center;justify-content:center}
-.hebel .knauf svg{width:2rem;height:2rem}
-.hebel.aktiv .knauf{background:#ffd34d}
-.hebel span{position:absolute;left:0;right:0;bottom:-1.5rem;text-align:center;font-size:.9rem;font-weight:700;text-shadow:0 1px 3px #000}
-#muenzen{position:fixed;right:calc(max(8rem,4rem + 44px + .6rem) + env(safe-area-inset-right));top:1rem;height:3.2rem;padding:0 1rem 0 .7rem;display:flex;align-items:center;gap:.45rem;
-  font-size:1.5rem;font-weight:700}
-#muenzen i{width:1.7rem;height:1.7rem;border-radius:50%;background:radial-gradient(circle at 35% 35%,#ffe680,#e0a800 70%);box-shadow:inset 0 0 0 .15rem #b88400}
-#muenzen.plus{animation:plus .6s}
-@keyframes plus{30%{transform:scale(1.25)}}
-/* Aktionen je nach Ort */
-#kontext{position:fixed;left:calc(24rem + env(safe-area-inset-left));right:calc(15rem + env(safe-area-inset-right));top:5.2rem;display:flex;gap:.6rem;flex-wrap:wrap;justify-content:center;pointer-events:none}
-#kontext>*{pointer-events:auto}
-.aktion{padding:.8rem 1.4rem;border-radius:.9rem;background:#e8b520;color:#15191e;font-size:1.3rem;font-weight:700;min-height:44px;white-space:nowrap}
-.aktion:disabled{background:#9a9384;color:#2b2b2b}
-.aktion.blau{background:#3d7fd9;color:#fff}
-.aktion.grau{background:rgba(22,25,30,.86);color:#fff}
-#rueckHinweis{position:fixed;left:50%;top:5.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:rgba(22,25,30,.86);font-size:1.1rem;font-weight:600}
-#banner{position:fixed;left:50%;top:9.6rem;transform:translateX(-50%);padding:.7rem 1.4rem;border-radius:.9rem;background:#ffd34d;color:#15191e;font-size:1.35rem;font-weight:700;
-  width:max-content;max-width:88vw;text-align:center;box-shadow:0 .4rem 1rem rgba(0,0,0,.4);z-index:5}
-#einfuehrung{position:fixed;left:50%;top:13.5rem;transform:translateX(-50%);padding:.7rem 1rem;display:flex;gap:1rem;align-items:center;max-width:min(40rem,90vw);
-  font-size:1.2rem;font-weight:700}
-#einfuehrung button{flex:none}
-#laden .karte{width:min(62rem,96vw)}
-.ware .name{font-weight:700;font-size:1rem;line-height:1.1}
-.ware .preis{font-size:.9rem;color:#4a5263}
-#codeEingabe,#profilName{font:700 2rem Barlow,system-ui,sans-serif;text-align:center;letter-spacing:.2em;padding:.6rem;border-radius:.7rem;
-  border:2px solid #b9c0ca;color:#15191e;background:#fff;-webkit-user-select:text;user-select:text;touch-action:auto}
-#profilName{font-size:1.4rem;letter-spacing:0;text-align:left;flex:2}
-#codeFenster .karte{width:min(20rem,90vw)}
-#codeMeldung{color:#c0392b;font-weight:700;min-height:1.3em;margin:.2rem 0}
-/* Aufgaben-Brett */
-#brett .karte{width:min(60rem,96vw);max-height:94vh;overflow:auto}
-#brettListe{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem}
-.aufgabe{background:#eef1f5;border-radius:.8rem;padding:.7rem;display:flex;flex-direction:column;gap:.3rem}
-.aufgabe.laeuft{box-shadow:inset 0 0 0 .2rem #3d7fd9}
-.aufgabe .name{font-weight:700;font-size:1.15rem;display:flex;justify-content:space-between}
-.aufgabe .stern{color:#e0a800}
-.aufgabe .lohn{font-weight:700;color:#2e8b47}
-.aufgabe .info{font-size:.85rem;color:#4a5263}
-.aufgabe .geraete{font-size:.85rem;font-weight:600}
-.aufgabe .geraete .ok{color:#2e8b47}
-.aufgabe .geraete .fehlt{color:#b05c00}
-.aufgabe .balken{width:100%;background:#d4d9df;margin:.1rem 0}
-.aufgabe .balken div{height:100%;background:#e0a800}
-.aufgabe button{background:#2e8b47;color:#fff;border-radius:.6rem;font-weight:700;padding:.55rem;min-height:44px;margin-top:auto}
-.aufgabe button.warn{background:#d9831f}
-.aufgabe button:disabled{background:#c4c9d0;color:#4a5263}
-.kopfzeile{display:flex;justify-content:space-between;align-items:center;gap:1rem}
-.kopfzeile div{font-size:1.4rem;font-weight:700}
-/* Ergebnis */
-#ergebnis .karte{width:min(26rem,92vw)}
-#ergebnisAufgabe{font-size:1.3rem;font-weight:700;color:#4a5263}
-#ergebnisListe{display:grid;grid-template-columns:1fr auto;gap:.25rem 1rem;font-size:1.15rem}
-#ergebnisListe .zahl{text-align:right;font-weight:700}
-#ergebnisListe .summe{border-top:2px solid #15191e;padding-top:.3rem;font-size:1.35rem;font-weight:700}
-.wertung{font-size:1.4rem;font-weight:700;text-align:center;padding:.4rem;border-radius:.6rem;background:#eef1f5}
-.wertung.gold{background:#ffe27a}.wertung.silber{background:#dfe3e8}.wertung.bronze{background:#e9b98a}
-/* Start: Profile */
-#start .karte{width:min(40rem,94vw);max-height:94vh;overflow:auto}
-#profilListe{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.5rem,1fr));gap:.6rem}
-.profil{background:#eef1f5;color:#15191e;border-radius:.9rem;padding:.7rem;display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;min-height:6rem;text-align:left}
-.profil i{width:2.2rem;height:1.2rem;border-radius:.3rem}
-.profil b{font-size:1.25rem}
-.profil span{font-size:.85rem;color:#4a5263}
-.profil.aktiv{box-shadow:inset 0 0 0 .25rem #2e8b47}
-.profil.neu{align-items:center;justify-content:center;font-weight:700;font-size:1.1rem;border:2px dashed #b9c0ca;background:transparent}
-#rangliste{font-size:.95rem;color:#4a5263;display:flex;flex-direction:column;gap:.15rem}
-#rangliste b{color:#15191e}
-/* Einstellungen */
-#einstellungen .karte{width:min(30rem,92vw)}
-.einst{display:flex;justify-content:space-between;align-items:center;gap:1rem;font-size:1.15rem;font-weight:600}
-.einst input[type=range]{width:12rem}
-.schalter{background:#c4c9d0;color:#15191e;border-radius:.7rem;padding:.5rem 1rem;font-weight:700;min-height:44px;min-width:5rem}
-.schalter.an{background:#2e8b47;color:#fff}
-.zweit.warn{background:#f6d9b8}
-/* v0.5 Zustandsanzeige unter den Münzen und Tacho-Marke */
-#zustandAnz{position:fixed;right:calc(1rem + env(safe-area-inset-right));top:4.9rem;padding:.4rem .7rem;display:flex;align-items:center;gap:.5rem;
-  font-size:.95rem;font-weight:700}
-#zustandAnz svg{width:1.4rem;height:1.4rem;flex:none}
-#zustandBalken{width:6rem;height:.6rem;border-radius:.3rem;background:#e3e7ee;overflow:hidden}
-#zustandBalken div{height:100%;width:100%;background:#2e8b47;transition:width .3s,background .3s}
-#zustandAnz.warn{animation:warnblink 1.2s infinite}
-@keyframes warnblink{50%{box-shadow:0 0 0 .2rem #e5483b}}
-#tempoMax{color:#9aa3ad;font-weight:700}
-#tempoMax.rot{color:#ff5a4e}
-#kameraKnopf.an{box-shadow:inset 0 0 0 .2rem #ffd34d}
-/* v0.4 Gestalten: Fahr-Bedienung ausblenden, eigene Werkzeuge links und rechts */
-body.anprobe #obenLinks,body.anprobe #leiste,body.anprobe #kontext,body.anprobe #lenkschieber,body.anprobe #hebel,
-body.anprobe #armaturen,body.anprobe #gangTasten,body.anprobe #pedale,body.anprobe #pause,body.anprobe #warnung,body.anprobe #zustandAnz,
-body.gestalten #obenLinks,body.gestalten #leiste,body.gestalten #kontext,body.gestalten #lenkschieber,body.gestalten #hebel,
-body.gestalten #armaturen,body.gestalten #gangTasten,body.gestalten #pedale,body.gestalten #pause,body.gestalten #warnung,body.gestalten #zustandAnz{display:none}
-#gSeiten{position:fixed;top:1rem;left:50%;transform:translateX(-50%);display:flex;gap:.5rem}
-.gTab{background:rgba(22,25,30,.86);border-radius:.9rem;padding:.7rem 1.2rem;font-size:1.15rem;font-weight:700;min-height:44px}
-.gTab.an{background:#ffd34d;color:#15191e}
-#gLinks{position:fixed;left:calc(1rem + env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:.7rem;
-  background:rgba(22,25,30,.86);border-radius:1rem;padding:.7rem;max-height:92vh;overflow:auto}
-#gFarben,#gWerkzeuge{display:grid;grid-template-columns:repeat(3,3rem);gap:.4rem}
-.gFarbe{width:3rem;height:3rem;border-radius:50%;background:var(--f);box-shadow:inset 0 0 0 .15rem rgba(255,255,255,.25);font-weight:700;font-size:.9rem;
-  color:#fff;text-shadow:0 1px 3px #000}
-.gFarbe.klein{width:2.4rem;height:2.4rem}
-.gFarbe.an{box-shadow:0 0 0 .25rem #ffd34d}
-#gRechts{position:fixed;right:calc(1rem + env(safe-area-inset-right));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:.5rem;width:12rem}
-.gAktion{background:rgba(22,25,30,.9);border-radius:.9rem;padding:.7rem 1rem;font-size:1.15rem;font-weight:700;min-height:44px}
-.gAktion.klein{font-size:1rem;padding:.5rem .7rem}
-.gAktion.an{background:#ffd34d;color:#15191e}
-.gAktion.gross{background:#2e8b47}
-.gAktion.warn{background:#d9831f}
-#gHinweis{position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:rgba(22,25,30,.86);font-size:1.1rem;font-weight:600}
-#gPanel{position:fixed;right:calc(14rem + env(safe-area-inset-right));top:50%;transform:translateY(-50%);width:min(26rem,60vw);max-height:90vh;overflow:auto;
-  padding:1.2rem;display:flex;flex-direction:column;gap:.6rem}
-#gPanel h2{margin:0;font-size:1.6rem}
-#gPanel p{margin:0}
-#gPanel input[type=text]{font:700 1.6rem Barlow,system-ui,sans-serif;padding:.6rem .8rem;border-radius:.7rem;border:2px solid #b9c0ca;color:#15191e;background:#fff;
-  -webkit-user-select:text;user-select:text;touch-action:auto}
-#gPanel input[type=range]{width:100%;touch-action:auto}
-.gMischZeile{display:flex;flex-wrap:wrap;gap:.35rem}
-.gVorschau{height:2.6rem;border-radius:.6rem;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
-.gWahl .zweit{min-height:44px}
-.gWahl .zweit.an{box-shadow:inset 0 0 0 .2rem #2e8b47}
-#ladenKopf{display:flex;justify-content:space-between;align-items:center;gap:1rem}
-/* v1.1 Anprobe: Leiste unten, Traktor bleibt frei sichtbar */
-#anprobe{position:fixed;left:50%;bottom:calc(.8rem + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:12;width:min(44rem,95vw)}
-#anprobe .karte{padding:1rem 1.2rem;display:flex;flex-direction:column;gap:.5rem;box-shadow:0 .4rem 1.4rem rgba(0,0,0,.45)}
-#anprobeKopf{display:flex;justify-content:space-between;align-items:baseline;gap:1rem}
-#anprobeKopf h2{margin:0;font-size:1.6rem}
-#anprobeMuenzen{font-size:1.2rem;font-weight:700;white-space:nowrap}
-#anprobe p{margin:0}
-#anprobeKnoepfe .gross{flex:2}
-#anprobeDrehen{position:fixed;left:50%;top:calc(.8rem + env(safe-area-inset-top));transform:translateX(-50%);background:rgba(22,25,30,.8);color:#fff;
-  border-radius:.7rem;padding:.4rem .9rem;font-size:.95rem;font-weight:600;white-space:nowrap;z-index:12;pointer-events:none}
-body:not(.anprobe) #anprobeDrehen{display:none}
-body.handy #anprobe .karte{padding:.6rem .8rem;gap:.35rem}
-body.handy #anprobeKopf h2{font-size:1.25rem}
-body.handy #anprobe .gross{font-size:1.15rem;padding:.6rem .8rem}
-body.handy #anprobe .zweit{font-size:1rem;padding:.55rem .7rem}
-#ladenMuenzen{font-size:1.4rem;font-weight:700}
-#meldung{position:fixed;left:50%;bottom:11rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:#2e8b47;font-size:1.25rem;font-weight:700;white-space:nowrap}
-#meldung.schlecht{background:#d9831f}
-#warnung{position:fixed;left:50%;bottom:8.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:#e5483b;font-size:1.25rem;font-weight:700;white-space:nowrap}
-#gangTasten{position:fixed;right:calc(12.6rem + env(safe-area-inset-right));bottom:1rem;display:flex;gap:.5rem}
-#gangTasten .knopf{width:4rem;height:3.5rem;font-size:1.8rem;font-weight:700}
-#pedale{position:fixed;right:calc(1.2rem + env(safe-area-inset-right));bottom:1rem;display:flex;gap:.6rem;align-items:flex-end;perspective:28rem}
-/* --druck 0..1: Pedal kippt um die Unterkante nach hinten unten, Schatten wird kleiner */
-.pedal{--druck:0;border-radius:.9rem;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:.35rem;padding:.7rem 0;font-weight:700;touch-action:none;
-  transform-origin:50% 100%;transform:rotateX(calc(var(--druck) * 34deg)) translateY(calc(var(--druck) * .4rem));
-  box-shadow:0 calc(.5rem - var(--druck) * .4rem) calc(.9rem - var(--druck) * .6rem) rgba(0,0,0,.55),inset 0 .25rem 0 rgba(255,255,255,.18);
-  transition:transform .06s linear,box-shadow .06s linear,filter .06s linear}
-.pedal i{display:block;width:65%;height:.3rem;border-radius:.2rem;background:rgba(255,255,255,.25)}
-#bremse{width:4.4rem;height:7rem;background:#4a505b;font-size:.95rem}
-#gas{width:4.8rem;height:11rem;background:#2e8b47;font-size:1rem}
-.pedal.gedrueckt{filter:brightness(calc(1 - var(--druck) * .25))}
-/* v1.0 Aussteigen: Joystick links, Fahr-Bedienung aus */
-#joystick{display:none;position:fixed;left:calc(2.5rem + env(safe-area-inset-left));bottom:2rem;width:11rem;height:11rem;border-radius:50%;
-  background:rgba(22,25,30,.7);box-shadow:inset 0 .2rem .6rem rgba(0,0,0,.6);touch-action:none;align-items:center;justify-content:center}
-#joystick div{width:4.6rem;height:4.6rem;border-radius:50%;background:#e3e7ee;box-shadow:0 .3rem .7rem rgba(0,0,0,.5);pointer-events:none}
-#fussHinweis{display:none;position:fixed;left:50%;bottom:1.2rem;transform:translateX(-50%);padding:.45rem 1rem;border-radius:.7rem;background:rgba(22,25,30,.86);font-size:1.1rem;font-weight:600}
-body.fuss #joystick{display:flex}
-body.fuss #fussHinweis{display:block}
-body.fuss #lenkschieber,body.fuss #hebel,body.fuss #armaturen,body.fuss #gangTasten,body.fuss #pedale,body.fuss #leiste,body.fuss #warnung,
-body.fuss #zustandAnz{display:none}
-body:not(.fuss) #einsteigen,body:not(.fuss) #gatterKnopf,body:not(.fuss) #kanisterKaufen,body:not(.fuss) #dieselEinfuellen,body:not(.fuss) #rennen{display:none}
-body.fuss #kontext>*:not(#einsteigen):not(#gatterKnopf):not(#kanisterKaufen):not(#dieselEinfuellen):not(#rennen){display:none}
-#rennen.an{background:#2e8b47;color:#fff;box-shadow:inset 0 0 0 .2rem #fff}
-/* v1.0 Linkshänder: Bedienung gespiegelt */
-body.links #lenkschieber{left:auto;right:calc(2rem + env(safe-area-inset-right))}
-body.links #pedale{right:auto;left:calc(1.2rem + env(safe-area-inset-left));flex-direction:row-reverse}
-body.links #hebel{right:auto;left:calc(1.2rem + env(safe-area-inset-left))}
-body.links #gangTasten{right:auto;left:calc(12.6rem + env(safe-area-inset-left))}
-body.links #joystick{left:auto;right:calc(2.5rem + env(safe-area-inset-right))}
-/* v1.0 Handy (Querformat mit wenig Höhe): Leiste im Menü, kleinere Karten */
-body.handy #obenLinks{width:15rem;left:calc(1rem + env(safe-area-inset-left))}
-body.handy #auftragText{font-size:1rem}
-body.handy #kontext,body.handy #rueckHinweis{top:calc(1.6rem + 44px)}
-body.handy .klein,body.handy .info,body.handy #rang,body.handy #leihUhr,body.handy #auftrag .kopf,body.handy #kompass,body.handy .aufgabe .geraete,
-body.handy .hebel span,body.handy .profil span,body.handy .ware .preis{font-size:1rem}
-body.handy .decke{padding:.6rem calc(.6rem + env(safe-area-inset-right)) .6rem calc(.6rem + env(safe-area-inset-left))}
-body.handy .decke .karte{padding:1.1rem 1.4rem;gap:.7rem}
-body.handy h1{font-size:2.2rem}
-body.handy #zustandAnz{display:none}
-body.handy #armaturen{width:21rem}
-body.handy #brettListe{grid-template-columns:repeat(2,1fr)}
-body.handy #einfuehrung{top:10rem;font-size:1rem}
-.decke{position:fixed;inset:0;z-index:10;display:flex;align-items:center;justify-content:center;background:rgba(10,13,16,.55);padding:1rem}
-.decke .karte{width:min(34rem,92vw);padding:1.6rem 1.8rem;display:flex;flex-direction:column;gap:.9rem}
-/* v2.0 F7: jede Menükarte passt auf den Bildschirm und scrollt, auch beim Wischen über Knöpfe */
-.decke .karte.karte{max-height:100%;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y}
-.decke .karte>*{flex-shrink:0}
-.decke .karte *,#gLinks,#gLinks *,#gPanel,#gPanel *{touch-action:pan-y}
-.decke .karte input,#gPanel input{touch-action:auto}
-h1{margin:0;font-size:3rem;line-height:1.05}
-.decke p{margin:0;font-size:1.15rem}
-.decke ul{margin:0;padding-left:1.2rem;font-size:1.05rem;line-height:1.45}
-.gross{background:#2e8b47;color:#fff;border-radius:.9rem;font-size:1.5rem;font-weight:700;padding:.9rem 1.2rem;min-height:44px}
-.gross:disabled{background:#c4c9d0;color:#4a5263}
-.zweit{background:#e3e7ee;color:#15191e;border-radius:.9rem;font-size:1.2rem;font-weight:600;padding:.8rem 1rem;min-height:44px}
-.zeile{display:flex;gap:.6rem;flex-wrap:wrap}
-.zeile>*{flex:1}
-.info{font-size:.95rem;color:#4a5263}
-.decke p.copy{font-size:.75rem;color:#8a92a0;text-align:right;margin-top:-.4rem}
-details{font-size:1rem}
-details summary{cursor:pointer;font-weight:700;padding:.3rem 0}
-#quer{display:none;position:fixed;inset:0;background:#0f1215;align-items:center;justify-content:center;text-align:center;font-size:1.6rem;font-weight:700;padding:2rem;z-index:20}
-@media (orientation:portrait){#quer{display:flex}}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
-/* ---- v2.0 Optik (Nutzerentscheid 22.12.2026): Fahrbild dunkel wie eine Werkstatt, Menüs hell wie ein Hofschild ---- */
-:root{--f:#20262c;--t:#f3f0e8;--t2:#b5bcc2;--akz:#ffc93c;--ok:#3fa35b;--papier:#fbf5e6;--tinte:#33261a;--tinte2:#7a6853;--holz:#9a6b3f;--sand:#efe3c8;--rot:#c8452f}
-#auftrag,#rang,#muenzen,#zustandAnz,#pause,#einfuehrung,.knopf,#armaturen,#lenkschieber,.hebel,#joystick,.aktion.grau,#rueckHinweis,#fussHinweis,#gHinweis{background:var(--f);color:var(--t)}
-#auftrag .kopf,#rangText,.klein,#tempoMax{color:var(--t2)}
-#auftrag.fertig{background:#24452d}
-#leihUhr{color:#8fc3ff}#leihUhr.rot,#rang.minus #rangText{color:#ff8a7a}
-#rangBalken,#zustandBalken,#armaturen .balken{background:#ffffff2b}
-#rangBalken div{background:var(--akz)}
-#pfeil path{fill:var(--akz)}
-#pause rect{fill:var(--t)}
-.knopf{border-radius:.9rem}
-#leiste .knopf{width:3.6rem;height:3.6rem;color:var(--t)}
-#leiste svg path[stroke],#leiste svg circle[stroke]{stroke:currentColor}
-#gang{color:var(--t)}
-.aktion{background:var(--akz)}
-#lenkknopf{background:var(--akz)}
-#lenkschieber.aktiv #lenkknopf{background:#ffe08a}
-#gas{background:var(--ok)}#bremse{background:#59636c}
-.nurVorlesen{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-#zustandAnz.voll{display:none}
-/* Lenkung: höherer Schieber und unsichtbare Greiffläche darüber und daneben, damit der Finger nicht das Bild dreht */
-#lenkschieber{height:7rem;border-radius:3.5rem}
-#lenkknopf{top:.6rem;width:5.8rem;height:5.8rem;margin-left:-2.9rem;transform:translateX(calc(var(--lenk) * 6.2rem))}
-#lenkflaeche{position:absolute;inset:-5rem -2rem -1.4rem -2rem}
-/* Menüs */
-.decke .karte{--p:1.6rem;color-scheme:light;background:var(--papier);color:var(--tinte);border:.35rem solid var(--holz);border-radius:1.6rem;padding:var(--p)}
-body.handy .decke .karte{--p:1.1rem;padding:var(--p)}
-.decke .karte>h1,.decke .karte>.kopfzeile,.decke .karte>#ladenKopf{background:var(--holz);color:#fff8e6;margin:calc(var(--p) * -1) calc(var(--p) * -1) 0;padding:.8rem var(--p);
-  position:sticky;top:calc(var(--p) * -1);z-index:2}
-.decke h1{font-size:2.3rem}
-body.handy .decke h1{font-size:1.9rem}
-.decke .info,.ware .preis,.aufgabe .info,.profil span,#rangliste,#ergebnisAufgabe,#raengeListe .gruppe{color:var(--tinte2)}
-.gross{background:#3c8c46;border-radius:1.6rem}
-.zweit,.schalter{background:var(--sand);color:var(--tinte);border-radius:1.4rem}
-.schalter.an{background:#3c8c46}
-.ware,.aufgabe,.profil{background:#fff;color:var(--tinte);border-radius:1.3rem;box-shadow:0 .2rem 0 #e2d3b2}
-.profil.neu{background:transparent;border-color:var(--holz);box-shadow:none}
-.profil.aktiv{box-shadow:inset 0 0 0 .3rem #3c8c46}
-.aufgabe.laeuft{box-shadow:inset 0 0 0 .3rem var(--rot)}
-.aufgabe .stern{color:#b57a00}
-.aufgabe button{border-radius:1.2rem;background:#3c8c46}
-.aufgabe button:disabled,.gross:disabled{background:#d9cdb4;color:var(--tinte2)}
-.aufgabe button.warn,.zweit.warn{background:var(--rot);color:#fff}
-.wertung{background:var(--sand)}
-#gPanel,#anprobe .karte{background:var(--papier);color:var(--tinte);border-radius:1.6rem}
-/* v2.0 Werkstatt: Reiter, Warenkarten mit 3D-Bild, Prospekt */
-.reiter{display:flex;gap:.4rem;margin-bottom:.8rem}
-.reiter button{flex:1;background:var(--sand);color:var(--tinte);border-radius:1rem;font-weight:700;font-size:1.1rem;padding:.6rem .3rem;min-height:44px}
-.reiter button.an{background:var(--rot);color:#fff}
-.waren{display:grid;grid-template-columns:repeat(5,1fr);gap:.7rem}
-.ware{display:flex;flex-direction:column;gap:.15rem;padding:0 0 .6rem;overflow:hidden;text-align:left;align-items:stretch}
-.ware img{width:100%;aspect-ratio:320/210;object-fit:cover;background:#dfeaf0}
-.ware span{padding:0 .8rem}
-.ware .name{font-size:1.15rem}
-.ware .preis{font-weight:600}
-.ware.hat .preis,.ware.gewaehlt .preis{color:#2f7a3a}
-.ware.gewaehlt{box-shadow:0 0 0 .25rem #3c8c46}
-.prospekt{display:grid;grid-template-columns:5fr 6fr;gap:1.3rem;align-items:start}
-.prospekt img{width:100%;border-radius:1.2rem;border:.25rem solid var(--holz);display:block}
-.textseite{display:flex;flex-direction:column;gap:.6rem}
-.textseite h2{margin:0;font-size:1.8rem;line-height:1.1}
-.textseite ul{font-weight:600}
-.grosspreis{font-size:1.6rem;font-weight:700;color:var(--rot)}
-.kaufknoepfe{display:grid;grid-template-columns:1fr 1fr;gap:.5rem}
-.kaufknoepfe button{display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:1.15rem;padding:.55rem .6rem;min-height:3.6rem;line-height:1.15}
-.kaufknoepfe small{font-size:.85rem;font-weight:600;opacity:.9}
-.kaufknoepfe .gross{grid-column:1/-1;font-size:1.4rem}
-.zweit:disabled{background:#e9e2d0;color:var(--tinte2)}
-.rechnung{display:grid;grid-template-columns:1fr auto;gap:.2rem 1rem;background:#fff;border-radius:1rem;padding:.7rem 1rem;font-size:1.05rem}
-.rechnung .zahl{text-align:right;font-weight:700}
-.rechnung .summe{border-top:2px solid var(--tinte);padding-top:.25rem;font-weight:700;font-size:1.25rem}
-.wahl .zweit{font-size:1.05rem;padding:.5rem}
-.wahl .zweit.an{box-shadow:inset 0 0 0 .2rem #3c8c46}
-#ladenMuenzen{text-align:right;line-height:1.15}
-#ladenMuenzen small{display:block;font-size:.95rem;font-weight:600}
-body.handy .reiter button{font-size:1rem}
-/* Karte, Navi, Tipps */
-#karteKnopf{position:fixed;left:calc(23.6rem + env(safe-area-inset-left));top:1rem;width:3.6rem;height:3.6rem}
-body.handy #karteKnopf{left:calc(16.5rem + env(safe-area-inset-left));width:44px;height:44px}
-body.anprobe #karteKnopf,body.gestalten #karteKnopf,body.gestalten #naviZeile{display:none}
-#naviZeile{display:flex;justify-content:space-between;align-items:center;gap:.5rem;background:#1f5fc0;color:#fff;font-weight:700;font-size:1.05rem;padding:0 0 0 1rem}
-#naviZeile button{background:none;min-width:44px;min-height:44px;font-size:1.2rem}
-body.navi #pfeil path{fill:#5aa2ff}
-#karte .karte{width:min(66rem,97vw);--p:1.2rem}
-#karteInhalt{display:flex;gap:1rem;align-items:flex-start}
-#karteBild{display:block;flex:none;width:min(calc((100vh - 11.5rem) * 1.0714),calc(100% - 20rem));aspect-ratio:600/560;border-radius:1rem;touch-action:manipulation;cursor:pointer}
-body.handy #karteBild{width:min(calc((100vh - 10rem) * 1.0714),calc(100% - 17rem))}
-#karteSeite{flex:1;min-width:0;display:flex;flex-direction:column;gap:.6rem}
-#karteOrte{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;align-content:start}
-#karteOrte button{display:flex;align-items:center;gap:.5rem;text-align:left;background:#fff;color:var(--tinte);border-radius:.9rem;font-weight:700;font-size:1.05rem;padding:.4rem .6rem;min-height:44px}
-#karteOrte i{flex:none;width:.9rem;height:.9rem;border-radius:50%}
-#karteOrte button.an{background:#1f5fc0;color:#fff}
-#karteOrte button.ende{grid-column:1/-1;background:var(--rot);color:#fff;justify-content:center}
-body.handy #karteOrte{max-height:calc(100vh - 13rem);overflow-y:auto}
-.iKnopf{flex:none;width:44px;height:44px;border-radius:50%;background:#fff8e6;color:#33261a;font-weight:700;font-size:1.6rem;font-style:italic}
-#tippText{min-height:9.5rem}
-#tippText h2{margin:0 0 .4rem;font-size:1.7rem}
-#tippText p{font-size:1.3rem;line-height:1.4}
-#neuListe{font-size:1.15rem}
-/* Bilanz */
-#muenzen{cursor:pointer}
-#bilanz .karte{width:min(48rem,96vw)}
-#bilanzInhalt{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
-#bilanzInhalt .rechnung{align-content:start}
-#bilanzInhalt .rechnung b{grid-column:1/-1;font-size:1.2rem}
-#bilanzInhalt .breit{grid-column:1/-1}
-#bilanzInhalt .rechnung small{color:var(--tinte2);font-size:.95rem;font-weight:600}
-/* Gestalten: Werkzeuge mit Symbol, Preis bei Zusatzwerkzeug */
-.gWerkzeug{position:relative;width:3rem;height:3rem;border-radius:.7rem;background:#2b3138;color:#f3f0e8;display:flex;align-items:center;justify-content:center}
-.gWerkzeug svg{width:1.8rem;height:1.8rem}
-.gWerkzeug.an{background:var(--akz);color:#15191e}
-.gWerkzeug.zu svg{opacity:.4}
-.gWerkzeug small{position:absolute;right:.2rem;bottom:.1rem;font-size:.85rem;font-weight:700;color:var(--akz)}
-body.gestalten #muenzen{right:auto;left:calc(1rem + env(safe-area-inset-left))}
-body.handy #gRechts{gap:.25rem}
-body.handy #gRechts .gAktion{padding:.4rem .8rem}
-#gHinweis,#gRechts,#gSeiten{white-space:nowrap}
-.offen #gRechts,.offen #gLinks,.offen #gHinweis,.offen #gSeiten{display:none}
-#gPanel{right:calc(1rem + env(safe-area-inset-right));overflow-x:hidden}
-#gPanel input[type=range]{box-sizing:border-box;margin:0}
-#gPanel .gZusatz{display:flex;gap:.8rem;align-items:center;justify-content:space-between;background:var(--sand);border-radius:1rem;padding:.6rem .8rem}
-#gPanel .gZusatz .gross{font-size:1.05rem;padding:.6rem .8rem;flex:none}
-#gPanel .gWahl{gap:.35rem}
-#gPanel .gWahl .zweit{flex:1 1 auto;font-size:1rem;padding:.45rem .6rem}
-#gPanel .gFarbe{box-shadow:inset 0 0 0 .12rem rgba(0,0,0,.25)}
-#gPanel .gFarbe.an{box-shadow:0 0 0 .25rem #3c8c46}
-/* Handy: die Leiste hat Platz, der Menüknopf entfällt */
-body.handy #leiste{display:flex;top:1rem;left:50%;gap:.4rem}
-body.handy #leiste .knopf{width:44px;height:44px}
-body.handy.anprobe #leiste,body.handy.gestalten #leiste,body.handy.fuss #leiste{display:none}
-/* Mehrspieler und Spielstand mitnehmen */
-.stapel{display:flex;flex-direction:column;gap:.7rem}
-.mpCode{font-size:3.6rem;font-weight:700;letter-spacing:.25em;text-indent:.25em;text-align:center;line-height:1}
-.mpText{font-weight:700}
-.mpListe{display:flex;flex-wrap:wrap;gap:.4rem}
-.mpListe span{background:var(--sand);border-radius:1rem;padding:.3rem .8rem;font-weight:600}
-.mpEingabe{font:700 2rem Barlow,system-ui,sans-serif;text-align:center;letter-spacing:.2em;padding:.6rem;border-radius:.7rem;border:2px solid var(--holz);background:#fff;color:#15191e;width:8rem;min-width:0}
-#anfragen{position:fixed;left:50%;top:.8rem;transform:translateX(-50%);z-index:12;display:flex;flex-direction:column;gap:.5rem;max-width:94vw}
-#anfragen .anfrage{display:flex;align-items:center;gap:.6rem;background:var(--papier);color:var(--tinte);border:.25rem solid var(--holz);border-radius:1.2rem;padding:.5rem .8rem;font-size:1.2rem;font-weight:700}
-#anfragen button{font-size:1.1rem;padding:.5rem .8rem}
-#anfragen button:disabled{opacity:.45}
-#rennZahl{position:fixed;left:50%;top:36%;transform:translate(-50%,-50%);z-index:9;font-size:9rem;font-weight:700;line-height:1;color:#ffd34d;-webkit-text-stroke:.3rem #15191e;paint-order:stroke fill;pointer-events:none}
-.rennListe{display:grid;grid-template-columns:auto 1fr auto auto;gap:.3rem .9rem;align-items:baseline;font-size:1.15rem;font-weight:600}
-.rennListe .zahl{text-align:right;font-variant-numeric:tabular-nums}
-.rennListe .info{font-size:.95rem}
-#zusammen h2{margin:.4rem 0 0;font-size:1.4rem}
+html{color-scheme:light}
+body{margin:0;min-height:100vh;min-height:100dvh;display:flex;align-items:center;justify-content:center;background:#a8c98a;color:#2b2118;font:500 18px/1.4 Barlow,system-ui,sans-serif;
+  padding:max(12px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+main{width:100%;max-width:600px;background:#fdf6e3;border:5px solid #9a6a3c;border-radius:24px;overflow:hidden}
+h1{margin:0;padding:12px 22px;background:#9a6a3c;color:#fff8e6;font-size:30px;line-height:1.15}
+#inhalt{padding:18px 22px;display:flex;flex-direction:column;gap:12px}
+p,ol{margin:0}
+ol{padding-left:24px}
+li+li{margin-top:6px}
+.wichtig{font-weight:700}
+.leise{color:#6b5a47;font-size:16px}
+button,.knopf{display:block;width:100%;min-height:48px;padding:12px 16px;border:0;border-radius:22px;background:#eee0c0;color:#2b2118;font:700 18px/1.25 Barlow,system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+.gross{background:#33793d;color:#fff;font-size:24px;padding:16px}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #1c5fb0;outline-offset:2px}
+summary{cursor:pointer;font-weight:700;padding:10px 0}
+details[open]>*+*{margin-top:10px}
+.adresse{font-weight:700;overflow-wrap:anywhere;-webkit-user-select:all;user-select:all}
+.copy{text-align:right;font-size:14px;color:#6b5a47}
 </style>
-<script type="importmap">
-{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/"}}
-</script>
 </head>
 <body>
-<canvas id="bild" aria-label="Blick aus der Traktorkabine"></canvas>
-
-<div id="obenLinks">
-  <div id="auftrag" class="karte" role="button" aria-live="polite" aria-label="Aufgaben öffnen">
-    <div style="flex:1">
-      <div class="kopf" id="auftragKopf"></div>
-      <div id="auftragText"></div>
-      <div id="leihUhr" hidden></div>
-    </div>
-    <div id="kompass">
-      <svg id="pfeil" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l6 15-6-3-6 3z" fill="#d9831f"/></svg>
-      <span id="distanz"></span>
-    </div>
+<main>
+  <h1 id="titel">Der Hof zieht um</h1>
+  <div id="inhalt">
+    <p id="text" class="wichtig" role="status">Einen Moment ...</p>
+    <div id="knoepfe"></div>
+    <div id="datei"></div>
+    <p id="ende" class="leise"></p>
+    <p class="copy">© PATALESTA</p>
   </div>
-  <div id="naviZeile" class="karte" hidden><span id="naviText"></span><button data-aktion="naviEnde" aria-label="Navi beenden">✕</button></div>
-  <div id="rang" class="karte" aria-label="Rang">
-    <div id="rangKopf"><span id="rangName"></span><span id="rangText"></span></div>
-    <div id="rangBalken"><div></div></div>
-  </div>
-</div>
+</main>
+<noscript>Traktor-Sim ist umgezogen: https://traktor-sim.patalesta.workers.dev</noscript>
+<script>
+'use strict';
+const NEU = 'https://traktor-sim.patalesta.workers.dev';
+const ENDE = '22.02.2027';   // letzter Tag dieser Seite als TT.MM.JJJJ: 8 Wochen ab der Umstellung
+const MERKER = 'traktor-sim:umgezogen', WEITER_S = 5, HINWEIS_MS = 20000;
+const $ = id => document.getElementById(id);
+const el = (wo, art, klasse, text) => { const e = document.createElement(art); if (klasse) e.className = klasse; if (text) e.textContent = text; wo.append(e); return e; };
+const knopf = (text, klasse, tu) => { const b = el($('knoepfe'), 'button', klasse, text); b.style.marginTop = b.previousSibling ? '12px' : ''; b.onclick = tu; return b; };
 
-<button class="knopf" id="karteKnopf" data-aktion="karte" aria-label="Landkarte öffnen">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14" stroke="currentColor" stroke-width="2" fill="none" stroke-linejoin="round"/></svg>
-</button>
+// Profile lesen wie das Spiel (src/speicher.js), aber nichts schreiben. Rückgabe: Liste, leer = kein Spielstand, null = unlesbar
+function profile() {
+  let v, alt;
+  try { v = localStorage.getItem('traktor-sim:profile:1'); alt = localStorage.getItem('traktor-sim:stand:1'); } catch { return []; }
+  try {
+    if (v) {
+      const liste = JSON.parse(v).profile.filter(p => p && /^p\d{1,3}$/.test(p.id)).slice(0, 4);
+      return liste.map(p => ({ name: String(p.name || 'Profil'), stand: JSON.parse(localStorage.getItem('traktor-sim:profil:1:' + p.id) || '{}') }));
+    }
+    return alt ? [{ name: 'Profil 1', stand: JSON.parse(alt) }] : [];
+  } catch { return null; }
+}
+const packe = () => JSON.stringify({ art: 'traktor-sim-spielstand', fassung: 1, version: 'umzug', profile: profile() });
 
-<div id="leiste">
-  <button class="knopf" id="motorKnopf" data-aktion="motor" aria-label="Motor starten oder abstellen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="12" r="4" stroke="#fff" stroke-width="2" fill="none"/><path d="M12 12h9M18 12v3M21 12v2" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>
-  </button>
-  <button class="knopf" data-aktion="hupe" aria-label="Hupe">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l6 4V6L7 10H3zM16 9a4 4 0 0 1 0 6" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </button>
-  <button class="knopf" id="werkzeugKnopf" data-aktion="werkzeug" aria-label="Werkzeug wechseln">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3v11h7M12 9v10h9M12 14h9" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-    <span id="werkzeugText" class="nurVorlesen"></span>
-  </button>
-  <button class="knopf" id="anhaengerKnopf" data-aktion="anhaenger" aria-label="Anhänger wählen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 9h14v6H2zM16 13h6M6 15v2M12 15v2" stroke="#ffd34d" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6" cy="18" r="1.6" fill="currentColor"/><circle cx="12" cy="18" r="1.6" fill="currentColor"/></svg>
-    <span id="anhaengerText" class="nurVorlesen"></span>
-  </button>
-  <button class="knopf" id="kameraKnopf" data-aktion="kamera" aria-label="Kamera: Kabine oder Aussen">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" stroke="#fff" stroke-width="2" fill="none"/></svg>
-  </button>
-</div>
+// ---- Übergabe von Fenster zu Fenster ----
+let fenster = null, uhr = 0;
+addEventListener('message', e => {
+  if (e.origin !== NEU || !fenster || e.source !== fenster || !e.data) return;
+  if (e.data.t === 'umzug-bereit') { clearTimeout(uhr); fenster.postMessage({ t: 'umzug-stand', text: packe() }, NEU); $('text').textContent = 'Dein Hof ist unterwegs. Schau in das neue Fenster.'; }
+  else if (e.data.t === 'umzug-offen') $('text').textContent = 'Der Umzug ist noch nicht fertig. Schau in das neue Fenster.';
+  else if (e.data.t === 'umzug-fertig') {
+    try { localStorage.setItem(MERKER, '1'); } catch { /* dann fragt die Seite beim nächsten Mal wieder */ }
+    fertig();
+  }
+});
+function starte() {
+  if (navigator.onLine === false) { $('text').textContent = 'Für den Umzug brauchst du Internet. Verbinde dich und tippe nochmals.'; return; }
+  if (fenster && !fenster.closed) try { fenster.close(); } catch { /* egal */ }
+  fenster = window.open(NEU + '/#umzug', '_blank');
+  clearTimeout(uhr);
+  if (!fenster) { $('text').textContent = 'Das neue Fenster wurde blockiert. Erlaube es und tippe nochmals, oder nimm den Weg mit der Datei.'; $('datei').firstElementChild.open = true; return; }
+  $('text').textContent = 'Das neue Spiel wird geöffnet ...';
+  uhr = setTimeout(() => { $('text').textContent = 'Klappt es nicht? Tippe nochmals auf den Knopf oder nimm den Weg mit der Datei.'; $('datei').firstElementChild.open = true; }, HINWEIS_MS);
+}
 
-<button id="pause" class="knopf karte" data-aktion="pause" aria-label="Pause">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1.5" fill="#15191e"/><rect x="14" y="4" width="4" height="16" rx="1.5" fill="#15191e"/></svg>
-</button>
+// ---- Weg mit der Datei (gleiches Format wie „Spielstand mitnehmen“ im Spiel) ----
+async function sichere(status) {
+  const datei = new File([packe()], 'Traktor-Spielstand.json', { type: 'application/json' });
+  if (matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [datei] })) {
+    try { await navigator.share({ files: [datei] }); status.textContent = 'Datei gesichert. Merk dir, wo sie liegt.'; return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(datei); a.download = datei.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  status.textContent = 'Datei gesichert. Merk dir, wo sie liegt.';
+}
+function dateiWeg(offen, symbol) {
+  const d = el($('datei'), 'details'); d.open = offen;
+  el(d, 'summary', '', symbol ? 'So geht der Umzug' : 'Anderer Weg: mit einer Datei');
+  const ol = el(d, 'ol');
+  const status = document.createElement('p'); status.className = 'wichtig'; status.setAttribute('role', 'status');
+  const s = el(el(ol, 'li', '', 'Spielstand sichern (auf iPhone und iPad „In Dateien sichern“ wählen):'), 'button', '', 'Als Datei sichern');
+  s.style.marginTop = '8px'; s.onclick = () => sichere(status); s.after(status);
+  const li = el(ol, 'li', '', symbol ? 'Diese Adresse in Safari öffnen: ' : 'Die neue Adresse öffnen: ');
+  el(li, 'span', 'adresse', NEU.replace('https://', ''));
+  if (navigator.clipboard) { const k = el(li, 'button', '', 'Adresse kopieren'); k.style.marginTop = '8px'; k.onclick = async () => { try { await navigator.clipboard.writeText(NEU); k.textContent = 'Kopiert'; } catch { k.textContent = 'Bitte abschreiben'; } }; }
+  if (symbol) el(ol, 'li', '', 'In Safari auf „Teilen“ und „Zum Home-Bildschirm“ tippen, dann das neue Symbol öffnen.');
+  el(ol, 'li', '', 'Dort Einstellungen, „Spielstand mitnehmen“, „Aus Datei laden“ antippen und die Datei wählen.');
+  if (symbol) el(ol, 'li', '', 'Ist dein Hof dort zu sehen, kannst du dieses alte Symbol löschen.');
+}
 
-<div id="lenkschieber" role="slider" aria-label="Lenkung – nach links oder rechts schieben" aria-valuemin="-1" aria-valuemax="1">
-  <div id="lenkflaeche"></div>
-  <div id="lenkknopf">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l-5 6 5 6M15 6l5 6-5 6" stroke="#15191e" stroke-width="2.4" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-  </div>
-</div>
-<div id="joystick" aria-label="Gehen"><div></div></div>
-<div id="fussHinweis" data-text="fussHinweis"></div>
+// ---- Ansichten ----
+function leere() { $('knoepfe').replaceChildren(); $('datei').replaceChildren(); }
+function umzug() {
+  const p = profile(), symbol = navigator.standalone === true;   // iPhone und iPad: das Symbol hat einen eigenen Speicher, ein zweites Fenster hilft dort nicht
+  leere();
+  if (p && !p.length && !symbol) {   // nicht still weiterleiten: der Hof kann im Symbol oder in einem anderen Browser liegen
+    $('text').textContent = 'Traktor-Sim hat eine neue Adresse. Hier liegt kein Spielstand.';
+    el($('knoepfe'), 'p', '', 'Spielst du sonst über das Symbol am Home-Bildschirm oder in einem anderen Browser? Dann öffne Traktor-Sim dort, damit dein Hof mitkommt.');
+    knopf('Zum neuen Spiel', 'gross', () => location.replace(NEU + '/')); return;
+  }
+  if (!p) { $('text').textContent = 'Der Spielstand hier ist nicht lesbar. Bitte einen Erwachsenen fragen.'; knopf('Zum neuen Spiel ohne Umzug', '', () => location.assign(NEU + '/')); return; }
+  const namen = p.map(q => q.name).join(', ');
+  if (symbol) {
+    $('text').textContent = 'Traktor-Sim hat eine neue Adresse und braucht ein neues Symbol.' + (namen ? ' Hier liegen: ' + namen + '.' : '');
+    dateiWeg(true, true); return;
+  }
+  $('text').textContent = 'Traktor-Sim hat eine neue Adresse. Nimm deinen Hof mit: ' + namen + '.';
+  knopf('Hof mitnehmen', 'gross', starte);
+  dateiWeg(false, false);
+}
+function fertig() {
+  clearTimeout(uhr); leere();
+  $('titel').textContent = 'Geschafft!';
+  $('text').textContent = 'Dein Hof ist umgezogen. Spiel ab jetzt unter der neuen Adresse. Dieses Fenster kannst du schliessen.';
+  knopf('Zum neuen Spiel', 'gross', () => location.replace(NEU + '/'));
+}
+// Schon umgezogen: kurz zeigen, damit ein zweiter Umzug möglich bleibt, dann weiter
+function schonDort() {
+  let rest = WEITER_S;
+  const sag = () => { $('text').textContent = `Dein Hof ist schon umgezogen. In ${rest} Sekunden geht es weiter.`; };
+  const takt = setInterval(() => { rest--; if (rest <= 0) { clearInterval(takt); location.replace(NEU + '/'); } else sag(); }, 1000);
+  sag();
+  knopf('Zum neuen Spiel', 'gross', () => location.replace(NEU + '/'));
+  knopf('Nochmals umziehen', '', () => { clearInterval(takt); umzug(); });
+}
+$('ende').textContent = ENDE ? 'Diese alte Seite gibt es noch bis ' + ENDE + '.' : '';
+let schon = false; try { schon = localStorage.getItem(MERKER) === '1'; } catch { /* kein Speicher */ }
+if (schon && navigator.standalone !== true) schonDort(); else umzug();
 
-<div id="muenzen" class="karte" aria-label="Münzen"><i aria-hidden="true"></i><span id="muenzZahl">0</span></div>
-<div id="zustandAnz" class="karte" aria-label="Zustand des Traktors">
-  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.2 5.2L3.6 17.4a1.6 1.6 0 0 0 2.3 2.3l5.9-5.9a4 4 0 0 0 5.2-5.2l-2.4 2.4-2.1-.6-.6-2.1z" fill="#4a5263"/></svg>
-  <div id="zustandBalken"><div></div></div>
-  <span id="zustandText"></span>
-</div>
-
-<div id="kontext">
-  <button class="aktion blau" id="ladenKnopf" data-aktion="laden" data-text="werkstatt" hidden></button>
-  <button class="aktion" id="reparieren" data-aktion="reparieren" hidden></button>
-  <button class="aktion" id="aufgabeAktion" data-aktion="aufgabeAktion" hidden></button>
-  <button class="aktion blau" id="tanken" data-aktion="tanken" hidden></button>
-  <button class="aktion" id="abkuppeln" data-aktion="abkuppeln" data-text="abkuppeln" hidden></button>
-  <button class="aktion" id="ankuppeln" data-aktion="ankuppeln" data-text="ankuppeln" hidden></button>
-  <button class="aktion grau" id="aussteigen" data-aktion="aussteigen" data-text="aussteigen" hidden></button>
-  <button class="aktion" id="gatterKnopf" data-aktion="gatter" hidden></button>
-  <button class="aktion blau" id="einsteigen" data-aktion="einsteigen" data-text="einsteigen" hidden></button>
-  <!-- v1.2 Tank leer: zu Fuss Kanister holen -->
-  <button class="aktion blau" id="kanisterKaufen" data-aktion="kanisterKaufen" hidden></button>
-  <button class="aktion blau" id="dieselEinfuellen" data-aktion="dieselEinfuellen" data-text="dieselEinfuellen" hidden></button>
-  <button class="aktion" id="rennen" data-aktion="rennen" data-text="rennen" hidden></button>
-</div>
-<div id="rueckHinweis" data-text="rueckansicht" hidden></div>
-<div id="banner" role="status" hidden></div>
-<div id="einfuehrung" class="karte" hidden>
-  <span id="einfText"></span>
-  <button class="zweit" data-aktion="einfSkip" data-text="ueberspringen"></button>
-</div>
-
-<div id="hebel">
-  <div class="hebel" id="hebelHub" role="slider" aria-label="Lader heben oder senken">
-    <div class="knauf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M7 9l5-5 5 5M7 15l5 5 5-5" stroke="#15191e" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <span data-text="heben"></span>
-  </div>
-  <div class="hebel" id="hebelKipp" role="slider" aria-label="Werkzeug ankippen oder auskippen">
-    <div class="knauf"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a8 8 0 0 1 12 0M6 16a8 8 0 0 0 12 0M15 5l3 3-3 1M15 19l3-3-3-1" stroke="#15191e" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
-    <span data-text="kippen"></span>
-  </div>
-</div>
-
-<div id="meldung" role="status" hidden></div>
-<div id="warnung" role="status" hidden></div>
-
-<div id="armaturen">
-  <div>
-    <div><span id="tempo">0</span> <span class="klein" data-text="kmh"></span> <span class="klein" id="tempoMax"></span></div>
-    <div class="balken"><div id="drehBalken"></div></div>
-    <div class="klein" data-text="drehzahl"></div>
-  </div>
-  <div id="tankAnz" aria-label="Diesel">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h8v18H5zM13 8h2l2 2v7a1.5 1.5 0 0 0 3 0V8l-3-3M7 5v5h4V5z" fill="#e0a800" fill-rule="evenodd"/></svg>
-    <div class="balken" id="tankBalken"><div></div></div>
-    <div class="klein" data-text="diesel"></div>
-  </div>
-  <div style="text-align:center">
-    <div class="klein" data-text="gang"></div>
-    <div id="gang">1</div>
-    <div class="klein" id="modusText"></div>
-  </div>
-</div>
-
-<div id="gangTasten">
-  <button class="knopf" data-aktion="runter" aria-label="Gang runter">−</button>
-  <button class="knopf" data-aktion="hoch" aria-label="Gang hoch">+</button>
-</div>
-
-<div id="pedale">
-  <button class="pedal" id="bremse" aria-label="Bremse"><i></i><i></i><span>Bremse</span></button>
-  <button class="pedal" id="gas" aria-label="Gas"><i></i><i></i><i></i><span>Gas</span></button>
-</div>
-
-<div id="start" class="decke">
-  <div class="karte">
-    <div class="kopfzeile"><h1 data-text="titel"></h1><button class="iKnopf" data-aktion="tipps" aria-label="Tipps und Tricks">i</button></div>
-    <p data-text="untertitel1"></p>
-    <div id="profilListe"></div>
-    <div id="profilNeu" class="zeile" hidden>
-      <input id="profilName" type="text" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Spitzname">
-      <button class="zweit" id="profilAnlegen" data-text="anlegen"></button>
-    </div>
-    <p class="info" data-text="profilName"></p>
-    <div id="rangliste" hidden></div>
-    <button class="gross" id="losKnopf" data-aktion="los" data-text="losfahren"></button>
-    <div class="zeile">
-      <button class="zweit nurMp" data-aktion="zusammen" data-text="mpTitel" hidden></button>
-      <button class="zweit" data-aktion="einstellungen" data-text="einstellungen"></button>
-    </div>
-    <p class="info" data-text="hinweisTon"></p>
-    <p class="copy" data-text="copyright"></p>
-  </div>
-</div>
-
-<div id="brett" class="decke" hidden>
-  <div class="karte">
-    <div class="kopfzeile"><h1 data-text="brettTitel"></h1><div id="brettMuenzen"></div><button class="iKnopf" data-aktion="tipps" aria-label="Tipps und Tricks">i</button></div>
-    <p class="info" id="brettInfo"></p>
-    <div id="brettListe"></div>
-    <button class="gross" data-aktion="brettZu" data-text="zurueck"></button>
-  </div>
-</div>
-
-<div id="raenge" class="decke" hidden>
-  <div class="karte">
-    <div class="kopfzeile"><h1 data-text="raengeTitel"></h1><div id="raengePunkte"></div></div>
-    <p id="raengeNoch"></p>
-    <div id="raengeListe"></div>
-    <p class="info" data-text="raengeInfo"></p>
-    <button class="gross" data-aktion="raengeZu" data-text="zurueck"></button>
-  </div>
-</div>
-
-<div id="karte" class="decke" hidden>
-  <div class="karte">
-    <div class="kopfzeile"><h1 data-text="karteTitel"></h1><button class="zweit" data-aktion="karteZu" data-text="zurueck"></button></div>
-    <div id="karteInhalt">
-      <canvas id="karteBild" aria-label="Landkarte"></canvas>
-      <div id="karteSeite">
-        <p class="info" data-text="karteInfo"></p>
-        <div id="karteOrte"></div>
-      </div>
-    </div>
-  </div>
-</div>
-
-<div id="tipps" class="decke" hidden>
-  <div class="karte">
-    <div class="kopfzeile"><h1 data-text="tippsTitel"></h1><div id="tippNr"></div></div>
-    <div id="tippText"><h2></h2><p></p></div>
-    <div class="zeile">
-      <button class="zweit" data-aktion="tippVor">‹ Zurück</button>
-      <button class="zweit" data-aktion="tippNach">Weiter ›</button>
-    </div>
-    <button class="gross" data-aktion="tippsZu" data-text="tippsFertig"></button>
-  </div>
-</div>
-
-<div id="wasNeu" class="decke" hidden>
-  <div class="karte">
-    <h1 id="neuTitel"></h1>
-    <ul id="neuListe"></ul>
-    <button class="gross" data-aktion="neuZu" data-text="zurueck"></button>
-  </div>
-</div>
-
-<div id="bilanz" class="decke" hidden>
-  <div class="karte">
-    <div class="kopfzeile"><h1 data-text="bilanzTitel"></h1><div id="bilanzMuenzen"></div></div>
-    <div id="bilanzInhalt"></div>
-    <button class="gross" data-aktion="bilanzZu" data-text="zurueck"></button>
-  </div>
-</div>
-
-<div id="ergebnis" class="decke" hidden>
-  <div class="karte">
-    <h1 data-text="ergebnisTitel"></h1>
-    <div id="ergebnisAufgabe"></div>
-    <div id="ergebnisListe"></div>
-    <div id="ergebnisWertung" class="wertung"></div>
-    <button class="gross" data-aktion="ergebnisZu" data-text="eWeiter"></button>
-  </div>
-</div>
-
-<div id="einstellungen" class="decke" hidden>
-  <div class="karte">
-    <h1 data-text="einstellungen"></h1>
-    <div id="einstInhalt" style="display:flex;flex-direction:column;gap:.7rem"></div>
-    <button class="gross" data-aktion="einstZu" data-text="zurueck"></button>
-  </div>
-</div>
-
-<div id="zusammen" class="decke" hidden>
-  <div class="karte">
-    <h1 data-text="mpTitel"></h1>
-    <div id="zusammenInhalt" class="stapel"></div>
-    <button class="zweit" data-aktion="zusammenZu" data-text="zurueck"></button>
-  </div>
-</div>
-<div id="anfragen" role="status"></div>
-<div id="rennZahl" role="status" hidden></div>
-
-<div id="mitnehmen" class="decke" hidden>
-  <div class="karte">
-    <h1 data-text="mnTitel"></h1>
-    <div id="mitnehmenInhalt" class="stapel"></div>
-    <button class="gross" data-aktion="mitnehmenZu" data-text="zurueck"></button>
-  </div>
-</div>
-
-<div id="codeFenster" class="decke" hidden>
-  <div class="karte">
-    <h1 data-text="codeTitel"></h1>
-    <input id="codeEingabe" type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" autocomplete="off" aria-label="Code">
-    <p class="info" id="codeMeldung"></p>
-    <button class="gross" id="codeOk" data-text="codeEinloesen"></button>
-    <button class="zweit" id="codeZu" data-text="abbrechen"></button>
-  </div>
-</div>
-
-<div id="pausemenue" class="decke" hidden>
-  <div class="karte">
-    <div class="kopfzeile"><h1 data-text="pause"></h1><button class="iKnopf" data-aktion="tipps" aria-label="Tipps und Tricks">i</button></div>
-    <button class="gross" data-aktion="weiter" data-text="weiter"></button>
-    <button class="zweit nurMp" data-aktion="zusammen" data-text="mpTitel" hidden></button>
-    <div class="zeile">
-      <button class="zweit" data-aktion="brett" data-text="brettTitel"></button>
-      <button class="zweit" id="neuKnopf" data-aktion="neu" data-text="neu"></button>
-      <button class="zweit" data-aktion="modus"><span data-text="automatik"></span> / <span data-text="manuell"></span></button>
-    </div>
-    <div class="zeile">
-      <button class="zweit" data-aktion="ton"><span data-text="ton"></span>: <span id="tonStatus">an</span></button>
-      <button class="zweit" data-aktion="einstellungen" data-text="einstellungen"></button>
-      <button class="zweit" data-aktion="profile" data-text="profile"></button>
-    </div>
-    <div class="zeile">
-      <button class="zweit" data-aktion="tipps" data-text="tippsTitel"></button>
-      <button class="zweit" data-aktion="wasNeu" data-text="neuKnopf"></button>
-    </div>
-    <details><summary data-text="hilfeTitel"></summary><ul id="hilfe"></ul></details>
-    <p class="info" id="zustand"></p>
-    <p class="info"><span data-text="version"></span> <span id="version"></span> · <span id="fps">–</span> <span data-text="bilder"></span></p>
-  </div>
-</div>
-
-<div id="gestalten" hidden></div>
-
-<div id="laden" class="decke" hidden>
-  <div class="karte">
-    <div id="ladenKopf">
-      <h1 data-text="werkstatt"></h1>
-      <div id="ladenMuenzen"></div>
-    </div>
-    <div id="angebot"></div>
-    <button class="zweit" id="ladenZu" data-aktion="ladenZu" data-text="schliessen"></button>
-  </div>
-</div>
-
-<!-- v1.1 Erst ansehen, dann kaufen -->
-<div id="anprobeDrehen" data-text="probeDrehen" hidden></div>
-<div id="anprobe" hidden>
-  <div class="karte">
-    <div id="anprobeKopf"><h2 id="anprobeName"></h2><div id="anprobeMuenzen"></div></div>
-    <p class="info" id="anprobeInfo"></p>
-    <div class="zeile" id="anprobeKnoepfe"></div>
-  </div>
-</div>
-
-<div id="quer" data-text="quer"></div>
-
-<script type="module" src="src/main.js"></script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* ohne Offline weiter */ });
+</script>
 </body>
 </html>
