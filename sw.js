@@ -1,5 +1,5 @@
 // Offline-Speicher der Umzugsseite (alte Adresse). Ersetzt den des Spiels: leert dessen Zwischenspeicher, Spielstände bleiben.
-const CACHE = 'traktor-sim-umzug-1';
+const CACHE = 'traktor-sim-umzug-2';
 const DATEIEN = ['./', './index.html', './icons/icon-180.png', './icons/icon-192.png', './vendor/barlow/barlow-latin-500-normal.woff2', './vendor/barlow/barlow-latin-700-normal.woff2'];
 
 self.addEventListener('install', e => {
