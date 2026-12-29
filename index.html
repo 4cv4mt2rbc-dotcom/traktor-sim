@@ -10,7 +10,7 @@
 <link rel="icon" href="icons/icon-192.png">
 <!-- Umzugsseite für die alte Adresse (GitHub Pages), ersetzt dort ab Schritt 7 das Spiel (CloudRepo docs/TRAKTOR_UMZUG.md).
      Liegt dort im Wurzelordner neben icons/ und vendor/barlow/. Sie liest die Spielstände nur, geändert oder gelöscht wird nichts;
-     neu ist allein der Merker „traktor-sim:umgezogen“. Kein Server: Übergabe von Fenster zu Fenster, Empfang in src/umzug.js. -->
+     neu sind allein die Merker „traktor-sim:umgezogen“ und „traktor-sim:zaehlung:1“. Die Spielstände gehen über keinen Server: Übergabe von Fenster zu Fenster, Empfang in src/umzug.js. -->
 <style>
 @font-face{font-family:Barlow;font-weight:500;font-display:swap;src:url(vendor/barlow/barlow-latin-500-normal.woff2) format('woff2')}
 @font-face{font-family:Barlow;font-weight:700;font-display:swap;src:url(vendor/barlow/barlow-latin-700-normal.woff2) format('woff2')}
@@ -44,6 +44,7 @@ details[open]>*+*{margin-top:10px}
     <div id="knoepfe"></div>
     <div id="datei"></div>
     <p id="ende" class="leise"></p>
+    <p class="leise">Diese Seite meldet höchstens einmal pro Stunde ohne Namen, dass sie offen ist und ob der Hof schon umgezogen ist. So sehen wir, wann alle umgezogen sind.</p>
     <p class="copy">© PATALESTA</p>
   </div>
 </main>
@@ -155,6 +156,19 @@ function schonDort() {
 $('ende').textContent = ENDE ? 'Diese alte Seite gibt es noch bis ' + ENDE + '.' : '';
 let schon = false; try { schon = localStorage.getItem(MERKER) === '1'; } catch { /* kein Speicher */ }
 if (schon && navigator.standalone !== true) schonDort(); else umzug();
+
+// ---- anonyme Zählung (seit 2.7, wie src/zaehlung.js): höchstens einmal je Stunde, nur mit Spielstand oder nach dem Umzug, ohne Namen ----
+async function zaehle() {
+  const ZAEHL = 'traktor-sim:zaehlung:1', d = new Date(), stunde = Math.floor(d / 3600000), tag = `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  if (location.origin !== 'https://4cv4mt2rbc-dotcom.github.io' || document.visibilityState !== 'visible') return;
+  try {
+    const p = profile(), alt = JSON.parse(localStorage.getItem(ZAEHL)), weg = localStorage.getItem(MERKER) === '1';
+    if ((!weg && p && !p.length) || (alt && alt.stunde === stunde)) return;
+    await fetch(NEU + '/zaehl?art=' + (weg ? 'fertig' : 'offen') + (alt && alt.tag === tag ? '' : '&tag=1'), { method: 'POST', mode: 'no-cors', keepalive: true });
+    localStorage.setItem(ZAEHL, JSON.stringify({ stunde, tag }));
+  } catch { /* kein Netz oder kein Speicher: dann eben nicht */ }
+}
+zaehle();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* ohne Offline weiter */ });
 </script>
